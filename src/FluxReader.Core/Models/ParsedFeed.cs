@@ -5,4 +5,8 @@ public sealed record ParsedFeed(
     Uri? SiteUri,
     Uri? IconUri,
     string Description,
-    IReadOnlyList<ParsedArticle> Articles);
+    IReadOnlyList<ParsedArticle> Articles)
+{
+    public Uri? NextPageUri { get; init; }
+    public Uri? PreviousArchiveUri { get; init; }
+}

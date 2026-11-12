@@ -151,4 +151,5 @@
   <data name="SubscriptionExportFailed" xml:space="preserve"><value>No se pudieron exportar las suscripciones: {0}</value></data>
   <data name="TrayOpen" xml:space="preserve"><value>Abrir FluxReader</value></data>
   <data name="TrayExit" xml:space="preserve"><value>Salir</value></data>
+  <data name="FeedCatchUpIncomplete" xml:space="preserve"><value>La sincronización del historial de la fuente sigue pendiente.</value></data>
 </root>

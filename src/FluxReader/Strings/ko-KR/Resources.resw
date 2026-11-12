@@ -151,4 +151,5 @@
   <data name="SubscriptionExportFailed" xml:space="preserve"><value>구독을 내보낼 수 없습니다: {0}</value></data>
   <data name="TrayOpen" xml:space="preserve"><value>FluxReader 열기</value></data>
   <data name="TrayExit" xml:space="preserve"><value>종료</value></data>
+  <data name="FeedCatchUpIncomplete" xml:space="preserve"><value>피드 기록 동기화가 아직 완료되지 않았습니다.</value></data>
 </root>

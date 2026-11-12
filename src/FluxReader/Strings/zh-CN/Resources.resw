@@ -151,4 +151,5 @@
   <data name="SubscriptionExportFailed" xml:space="preserve"><value>导出订阅失败：{0}</value></data>
   <data name="TrayOpen" xml:space="preserve"><value>打开 FluxReader</value></data>
   <data name="TrayExit" xml:space="preserve"><value>退出</value></data>
+  <data name="FeedCatchUpIncomplete" xml:space="preserve"><value>该订阅的历史补抓尚未完成。</value></data>
 </root>

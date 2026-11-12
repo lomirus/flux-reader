@@ -151,4 +151,5 @@
   <data name="SubscriptionExportFailed" xml:space="preserve"><value>Abonnements konnten nicht exportiert werden: {0}</value></data>
   <data name="TrayOpen" xml:space="preserve"><value>FluxReader öffnen</value></data>
   <data name="TrayExit" xml:space="preserve"><value>Beenden</value></data>
+  <data name="FeedCatchUpIncomplete" xml:space="preserve"><value>Der Feed-Verlauf ist noch nicht vollständig synchronisiert.</value></data>
 </root>

@@ -151,4 +151,5 @@
   <data name="SubscriptionExportFailed" xml:space="preserve"><value>Nie można wyeksportować subskrypcji: {0}</value></data>
   <data name="TrayOpen" xml:space="preserve"><value>Otwórz FluxReader</value></data>
   <data name="TrayExit" xml:space="preserve"><value>Zakończ</value></data>
+  <data name="FeedCatchUpIncomplete" xml:space="preserve"><value>Uzupełnianie historii kanału nie zostało zakończone.</value></data>
 </root>

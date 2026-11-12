@@ -14,7 +14,7 @@ public sealed class RssRefreshService : IDisposable
     private readonly HttpClient _httpClient;
     private readonly FeedIconCache _iconCache;
     private readonly LocalizationService _localization;
-    private readonly RssFeedParser _parser;
+    private readonly RssFeedDownloader _feedDownloader;
     private readonly RssRepository _repository;
     private readonly RequestTimeoutHandler _timeoutHandler;
 
@@ -26,7 +26,7 @@ public sealed class RssRefreshService : IDisposable
     {
         _repository = repository;
         _localization = localization;
-        _parser = new RssFeedParser(key => _localization.GetString(key switch
+        var parser = new RssFeedParser(key => _localization.GetString(key switch
         {
             RssParserString.EmptyContent => "FeedContentEmpty",
             RssParserString.ParseFailed => "FeedParseFailed",
@@ -53,6 +53,7 @@ public sealed class RssRefreshService : IDisposable
         _httpClient.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/rss+xml"));
         _httpClient.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/xml", 0.9));
         _httpClient.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("text/xml", 0.8));
+        _feedDownloader = new RssFeedDownloader(_httpClient, parser);
         _iconCache = new FeedIconCache(_httpClient, iconCacheDirectory);
     }
 
@@ -68,19 +69,22 @@ public sealed class RssRefreshService : IDisposable
         CancellationToken cancellationToken = default)
     {
         EnsureSupportedUri(feedUri);
-        var download = await DownloadAsync(feedUri, null, null, null, null, cancellationToken);
+        var download = await DownloadAsync(feedUri, null, null, null, null, null, cancellationToken);
         if (download.ParsedFeed is null)
         {
             throw new InvalidOperationException(_localization.GetString("EmptyFeedResponse"));
         }
 
-        return await _repository.AddFeedAsync(
+        var feed = await _repository.AddFeedAsync(
             feedUri,
             download.ParsedFeed,
             download.ETag,
             download.LastModifiedAt,
             groupId,
+            download.SyncState,
             cancellationToken);
+        feed.LastRefreshError = download.OlderPagesError?.Message;
+        return feed;
     }
 
     public async Task<FeedRefreshResult> RefreshAsync(Feed feed, CancellationToken cancellationToken = default)
@@ -92,6 +96,7 @@ public sealed class RssRefreshService : IDisposable
             feed.LastModifiedAt,
             TryCreateIconUri(feed.IconUrl),
             TryCreateHttpUri(feed.SiteUrl),
+            feed.SyncState,
             cancellationToken);
 
         if (download.NotModified)
@@ -111,12 +116,14 @@ public sealed class RssRefreshService : IDisposable
             parsedFeed,
             download.ETag,
             download.LastModifiedAt,
+            download.SyncState,
             cancellationToken);
 
         return new FeedRefreshResult(
             parsedFeed.IconUri?.AbsoluteUri ?? string.Empty,
             insertedArticles,
-            false);
+            false,
+            download.OlderPagesError);
     }
 
     public void Dispose() => _httpClient.Dispose();
@@ -127,47 +134,41 @@ public sealed class RssRefreshService : IDisposable
         DateTimeOffset? lastModifiedAt,
         Uri? existingIconUri,
         Uri? existingSiteUri,
+        FeedSyncState? syncState,
         CancellationToken cancellationToken)
     {
-        using var request = new HttpRequestMessage(HttpMethod.Get, uri);
-        if (!string.IsNullOrWhiteSpace(etag) && EntityTagHeaderValue.TryParse(etag, out var parsedTag))
-        {
-            request.Headers.IfNoneMatch.Add(parsedTag);
-        }
-
-        request.Headers.IfModifiedSince = lastModifiedAt;
-        using var response = await _httpClient.SendAsync(
-            request,
-            HttpCompletionOption.ResponseHeadersRead,
-            cancellationToken);
-
-        if (response.StatusCode == HttpStatusCode.NotModified)
+        var download = await _feedDownloader.DownloadAsync(uri, etag, lastModifiedAt, syncState, cancellationToken);
+        if (download.Feed is not { } parsedFeed)
         {
             var notModifiedIconUri = await ResolveFeedIconAsync(
                 null,
                 existingIconUri,
-                existingSiteUri ?? uri,
+                existingSiteUri ?? download.ResponseUri,
                 cancellationToken);
-            return new FeedDownload(null, etag, lastModifiedAt, true, notModifiedIconUri);
+            return new FeedDownload(null, etag, lastModifiedAt, true, notModifiedIconUri, download.SyncState);
         }
 
-        response.EnsureSuccessStatusCode();
-        await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
-        var parsedFeed = await _parser.ParseAsync(stream, response.RequestMessage?.RequestUri ?? uri, cancellationToken);
-        var siteUri = parsedFeed.SiteUri ?? response.RequestMessage?.RequestUri ?? uri;
+        var siteUri = parsedFeed.SiteUri ?? download.ResponseUri;
         var iconUri = await ResolveFeedIconAsync(
             parsedFeed.IconUri,
             existingIconUri,
             siteUri,
             cancellationToken);
         parsedFeed = parsedFeed with { IconUri = iconUri };
+        var olderPagesError = download.OlderPagesError;
+        if (olderPagesError is null && download.SyncState is { CatchUpPending: true })
+        {
+            olderPagesError = new InvalidOperationException(_localization.GetString("FeedCatchUpIncomplete"));
+        }
 
         return new FeedDownload(
             parsedFeed,
-            response.Headers.ETag?.ToString(),
-            response.Content.Headers.LastModified,
+            download.ETag,
+            download.LastModifiedAt,
             false,
-            iconUri);
+            iconUri,
+            download.SyncState,
+            olderPagesError);
     }
 
     private async Task<Uri?> ResolveFeedIconAsync(
@@ -310,10 +311,13 @@ public sealed class RssRefreshService : IDisposable
         string? ETag,
         DateTimeOffset? LastModifiedAt,
         bool NotModified,
-        Uri? IconUri);
+        Uri? IconUri,
+        FeedSyncState? SyncState,
+        Exception? OlderPagesError = null);
 }
 
 public sealed record FeedRefreshResult(
     string FeedIconUrl,
     IReadOnlyList<InsertedArticle> NewArticles,
-    bool NotModified);
+    bool NotModified,
+    Exception? OlderPagesError = null);

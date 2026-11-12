@@ -192,11 +192,27 @@ public sealed partial class MainViewModel : ObservableObject
         try
         {
             var feed = await _refreshService.AddFeedAsync(uri, groupId, cancellationToken);
+            var refreshError = feed.LastRefreshError;
+            if (refreshError is not null)
+            {
+                _feedRefreshErrors[feed.Id] = refreshError;
+            }
+            else
+            {
+                _feedRefreshErrors.Remove(feed.Id);
+            }
+
             await ReloadFeedsAsync([feed.Id], null, cancellationToken);
             await ReloadArticlesAsync(cancellationToken);
-            ShowStatus(
-                _localization.Format("SubscribedToFeed", feed.Title),
-                StatusNotificationSeverity.Success);
+            var status = _localization.Format("SubscribedToFeed", feed.Title);
+            if (refreshError is not null)
+            {
+                ShowStatus(refreshError, StatusNotificationSeverity.Warning, status);
+            }
+            else
+            {
+                ShowStatus(status, StatusNotificationSeverity.Success);
+            }
         }
         catch (Exception exception)
         {
@@ -1152,6 +1168,7 @@ public sealed partial class MainViewModel : ObservableObject
         target.UnreadCount = source.UnreadCount;
         target.ETag = source.ETag;
         target.LastModifiedAt = source.LastModifiedAt;
+        target.SyncState = source.SyncState;
     }
 
     private async Task ReloadArticlesAsync(
@@ -1235,16 +1252,13 @@ public sealed partial class MainViewModel : ObservableObject
                 }
 
                 feed.LastRefreshedAt = DateTimeOffset.UtcNow;
-                feed.LastRefreshError = null;
                 if (result.NewArticles.Count > 0)
                 {
                     feed.UnreadCount += result.NewArticles.Count;
                 }
             }
-            else if (outcome.Error is not null)
-            {
-                feed.LastRefreshError = GetRefreshErrorMessage(outcome.Error);
-            }
+
+            feed.LastRefreshError = outcome.Error is { } error ? GetRefreshErrorMessage(error) : null;
         }
 
         UnreadTotal = Feeds.Sum(item => item.UnreadCount);
@@ -1694,10 +1708,8 @@ public sealed partial class MainViewModel : ObservableObject
     {
         try
         {
-            return new FeedRefreshOutcome(
-                feed,
-                await _refreshService.RefreshAsync(feed, cancellationToken),
-                null);
+            var result = await _refreshService.RefreshAsync(feed, cancellationToken);
+            return new FeedRefreshOutcome(feed, result, result.OlderPagesError);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {

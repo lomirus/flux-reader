@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.Json;
 using FluxReader.Core.Models;
 using FluxReader.Core.Services;
 using FluxReader.Models;
@@ -82,6 +83,7 @@ public sealed class RssRepository
                 """;
             await command.ExecuteNonQueryAsync(cancellationToken);
             await MigrateArticleContentToHtmlAsync(connection, cancellationToken);
+            await MigrateFeedSyncStateAsync(connection, cancellationToken);
         }
         finally
         {
@@ -131,7 +133,7 @@ public sealed class RssRepository
             await using var command = connection.CreateCommand();
             command.CommandText = """
                 SELECT f.id, f.url, f.title, f.site_url, f.icon_url, f.description,
-                       f.group_id, f.last_refreshed_utc, f.etag, f.last_modified_utc,
+                       f.group_id, f.last_refreshed_utc, f.etag, f.last_modified_utc, f.sync_state,
                        SUM(CASE WHEN a.is_read = 0 THEN 1 ELSE 0 END) AS unread_count
                 FROM feeds f
                 LEFT JOIN articles a ON a.feed_id = f.id
@@ -143,6 +145,7 @@ public sealed class RssRepository
             await using var reader = await command.ExecuteReaderAsync(cancellationToken);
             while (await reader.ReadAsync(cancellationToken))
             {
+                var syncState = reader.IsDBNull(10) ? null : JsonSerializer.Deserialize<FeedSyncState>(reader.GetString(10));
                 feeds.Add(new Feed
                 {
                     Id = reader.GetInt64(0),
@@ -155,7 +158,9 @@ public sealed class RssRepository
                     LastRefreshedAt = ReadDate(reader, 7),
                     ETag = ReadNullableString(reader, 8),
                     LastModifiedAt = ReadDate(reader, 9),
-                    UnreadCount = reader.GetInt32(10)
+                    SyncState = syncState,
+                    LastRefreshError = syncState is { CatchUpPending: true } ? _localization.GetString("FeedCatchUpIncomplete") : null,
+                    UnreadCount = reader.GetInt32(11)
                 });
             }
 
@@ -300,38 +305,44 @@ public sealed class RssRepository
         string? etag,
         DateTimeOffset? lastModifiedAt,
         long? groupId,
+        FeedSyncState? syncState,
         CancellationToken cancellationToken = default)
     {
         await _gate.WaitAsync(cancellationToken);
         try
         {
             await using var connection = await OpenConnectionAsync(cancellationToken);
+            await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
             await using (var command = connection.CreateCommand())
             {
+                command.Transaction = (SqliteTransaction)transaction;
                 command.CommandText = """
                     INSERT INTO feeds (
                         url, title, site_url, icon_url, description, created_utc,
-                        last_refreshed_utc, etag, last_modified_utc, group_id)
+                        last_refreshed_utc, etag, last_modified_utc, group_id, sync_state)
                     VALUES (
                         $url, $title, $site_url, $icon_url, $description, $now,
-                        $now, $etag, $last_modified, $group_id)
+                        $now, $etag, $last_modified, $group_id, $sync_state)
                     ON CONFLICT(url) DO UPDATE SET
                         title = excluded.title,
                         site_url = excluded.site_url,
                         icon_url = excluded.icon_url,
                         description = excluded.description,
                         last_refreshed_utc = excluded.last_refreshed_utc,
-                        etag = excluded.etag,
-                        last_modified_utc = excluded.last_modified_utc,
-                        group_id = excluded.group_id;
+                        etag = CASE WHEN feeds.sync_state IS NULL THEN excluded.etag ELSE feeds.etag END,
+                        last_modified_utc = CASE WHEN feeds.sync_state IS NULL THEN excluded.last_modified_utc ELSE feeds.last_modified_utc END,
+                        group_id = excluded.group_id,
+                        sync_state = COALESCE(feeds.sync_state, excluded.sync_state);
                     """;
                 AddFeedParameters(command, feedUri, parsedFeed, etag, lastModifiedAt, groupId);
+                command.Parameters.AddWithValue("$sync_state", syncState is null ? DBNull.Value : JsonSerializer.Serialize(syncState));
                 await command.ExecuteNonQueryAsync(cancellationToken);
             }
 
             long feedId;
             await using (var command = connection.CreateCommand())
             {
+                command.Transaction = (SqliteTransaction)transaction;
                 command.CommandText = "SELECT id FROM feeds WHERE url = $url COLLATE NOCASE;";
                 command.Parameters.AddWithValue("$url", feedUri.AbsoluteUri);
                 feedId = (long)(await command.ExecuteScalarAsync(cancellationToken)
@@ -350,9 +361,16 @@ public sealed class RssRepository
                 Description = parsedFeed.Description,
                 LastRefreshedAt = DateTimeOffset.UtcNow,
                 ETag = etag,
-                LastModifiedAt = lastModifiedAt
+                LastModifiedAt = lastModifiedAt,
+                SyncState = syncState
             };
-            var inserted = await UpsertArticlesCoreAsync(connection, feed.Id, parsedFeed.Articles, cancellationToken);
+            var inserted = await UpsertArticlesCoreAsync(
+                connection,
+                feed.Id,
+                parsedFeed.Articles,
+                cancellationToken,
+                (SqliteTransaction)transaction);
+            await transaction.CommitAsync(cancellationToken);
             feed.UnreadCount = inserted.Count;
             return feed;
         }
@@ -408,6 +426,7 @@ public sealed class RssRepository
         ParsedFeed parsedFeed,
         string? etag,
         DateTimeOffset? lastModifiedAt,
+        FeedSyncState? syncState,
         CancellationToken cancellationToken = default)
     {
         await _gate.WaitAsync(cancellationToken);
@@ -425,17 +444,25 @@ public sealed class RssRepository
                         description = $description,
                         last_refreshed_utc = $now,
                         etag = $etag,
-                        last_modified_utc = $last_modified
-                    WHERE id = $id;
+                        last_modified_utc = $last_modified,
+                        sync_state = $sync_state
+                    WHERE id = $id AND url COLLATE BINARY = $url
+                      AND last_refreshed_utc IS $previous_refresh;
                     """;
                 command.Parameters.AddWithValue("$id", feed.Id);
+                command.Parameters.AddWithValue("$url", feed.Url);
                 command.Parameters.AddWithValue("$site_url", parsedFeed.SiteUri?.AbsoluteUri ?? string.Empty);
                 command.Parameters.AddWithValue("$icon_url", parsedFeed.IconUri?.AbsoluteUri ?? string.Empty);
                 command.Parameters.AddWithValue("$description", parsedFeed.Description);
                 command.Parameters.AddWithValue("$now", FormatDate(DateTimeOffset.UtcNow));
                 command.Parameters.AddWithValue("$etag", (object?)etag ?? DBNull.Value);
                 command.Parameters.AddWithValue("$last_modified", FormatNullableDate(lastModifiedAt));
-                await command.ExecuteNonQueryAsync(cancellationToken);
+                command.Parameters.AddWithValue("$sync_state", syncState is null ? DBNull.Value : JsonSerializer.Serialize(syncState));
+                command.Parameters.AddWithValue("$previous_refresh", FormatNullableDate(feed.LastRefreshedAt));
+                if (await command.ExecuteNonQueryAsync(cancellationToken) == 0)
+                {
+                    return [];
+                }
             }
 
             var inserted = await UpsertArticlesCoreAsync(
@@ -479,7 +506,8 @@ public sealed class RssRepository
                     last_modified_utc = CASE
                         WHEN url COLLATE BINARY = $url THEN last_modified_utc
                         ELSE NULL
-                    END
+                    END,
+                    sync_state = CASE WHEN url COLLATE BINARY = $url THEN sync_state ELSE NULL END
                 WHERE id = $id
                   AND NOT EXISTS (
                       SELECT 1
@@ -730,7 +758,7 @@ public sealed class RssRepository
         long feedId,
         IReadOnlyList<ParsedArticle> articles,
         CancellationToken cancellationToken,
-        SqliteTransaction? transaction = null)
+        SqliteTransaction transaction)
     {
         var insertedArticles = new List<InsertedArticle>();
         foreach (var article in articles)
@@ -814,6 +842,21 @@ public sealed class RssRepository
             PRAGMA user_version = 1;
             """;
         await migrationCommand.ExecuteNonQueryAsync(cancellationToken);
+    }
+
+    private static async Task MigrateFeedSyncStateAsync(SqliteConnection connection, CancellationToken cancellationToken)
+    {
+        await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
+        await using var command = connection.CreateCommand();
+        command.Transaction = (SqliteTransaction)transaction;
+        command.CommandText = "SELECT 1 FROM pragma_table_info('feeds') WHERE name = 'sync_state';";
+        if (await command.ExecuteScalarAsync(cancellationToken) is null)
+        {
+            command.CommandText = "ALTER TABLE feeds ADD COLUMN sync_state TEXT NULL;";
+            await command.ExecuteNonQueryAsync(cancellationToken);
+        }
+
+        await transaction.CommitAsync(cancellationToken);
     }
 
     private async Task<SqliteConnection> OpenConnectionAsync(CancellationToken cancellationToken)

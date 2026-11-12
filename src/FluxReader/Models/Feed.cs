@@ -1,4 +1,5 @@
 using CommunityToolkit.Mvvm.ComponentModel;
+using FluxReader.Core.Models;
 
 namespace FluxReader.Models;
 
@@ -36,6 +37,7 @@ public sealed partial class Feed : ObservableObject
     public string? ETag { get; internal set; }
 
     public DateTimeOffset? LastModifiedAt { get; internal set; }
+    public FeedSyncState? SyncState { get; internal set; }
 
     public string UnreadDisplay => UnreadCount == 0 ? string.Empty : UnreadCount.ToString();
 }

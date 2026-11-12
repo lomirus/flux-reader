@@ -151,4 +151,5 @@
   <data name="SubscriptionExportFailed" xml:space="preserve"><value>Impossible d’exporter les abonnements : {0}</value></data>
   <data name="TrayOpen" xml:space="preserve"><value>Ouvrir FluxReader</value></data>
   <data name="TrayExit" xml:space="preserve"><value>Quitter</value></data>
+  <data name="FeedCatchUpIncomplete" xml:space="preserve"><value>Le rattrapage de l’historique du flux est incomplet.</value></data>
 </root>

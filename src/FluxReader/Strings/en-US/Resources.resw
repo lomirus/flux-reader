@@ -151,4 +151,5 @@
   <data name="SubscriptionExportFailed" xml:space="preserve"><value>Couldn't export subscriptions: {0}</value></data>
   <data name="TrayOpen" xml:space="preserve"><value>Open FluxReader</value></data>
   <data name="TrayExit" xml:space="preserve"><value>Exit</value></data>
+  <data name="FeedCatchUpIncomplete" xml:space="preserve"><value>Feed history catch-up is incomplete.</value></data>
 </root>

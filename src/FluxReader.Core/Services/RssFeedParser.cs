@@ -10,6 +10,7 @@ namespace FluxReader.Core.Services;
 public sealed class RssFeedParser
 {
     private const long MaximumDocumentCharacters = 20_000_000;
+    private static readonly XNamespace AtomNamespace = "http://www.w3.org/2005/Atom";
     private readonly Func<RssParserString, string> _getString;
 
     public RssFeedParser(Func<RssParserString, string> getString)
@@ -80,7 +81,11 @@ public sealed class RssFeedParser
             element.Name.LocalName.Equals("item", StringComparison.OrdinalIgnoreCase));
 
         var articles = itemElements.Select(item => ParseRssItem(item, sourceUri)).ToArray();
-        return new ParsedFeed(title, siteUri, iconUri, description, articles);
+        return new ParsedFeed(title, siteUri, iconUri, description, articles)
+        {
+            NextPageUri = FindFeedLink(channel, sourceUri, AtomNamespace, "next"),
+            PreviousArchiveUri = FindFeedLink(channel, sourceUri, AtomNamespace, "prev-archive")
+        };
     }
 
     private ParsedArticle ParseRssItem(XElement item, Uri sourceUri)
@@ -117,7 +122,36 @@ public sealed class RssFeedParser
             element.Name.LocalName.Equals("entry", StringComparison.OrdinalIgnoreCase));
 
         var articles = entries.Select(entry => ParseAtomEntry(entry, sourceUri)).ToArray();
-        return new ParsedFeed(title, siteUri, iconUri, description, articles);
+        return new ParsedFeed(title, siteUri, iconUri, description, articles)
+        {
+            NextPageUri = FindFeedLink(root, sourceUri, root.Name.Namespace, "next"),
+            PreviousArchiveUri = FindFeedLink(root, sourceUri, root.Name.Namespace, "prev-archive")
+        };
+    }
+
+    private static Uri? FindFeedLink(XElement parent, Uri sourceUri, XNamespace linkNamespace, string relation)
+    {
+        foreach (var link in parent.Elements(linkNamespace + "link"))
+        {
+            if ((string?)link.Attribute("rel") != relation)
+            {
+                continue;
+            }
+
+            var baseUri = sourceUri;
+            foreach (var element in link.AncestorsAndSelf().Reverse())
+            {
+                baseUri = ParseUri((string?)element.Attribute(XNamespace.Xml + "base"), baseUri) ?? baseUri;
+            }
+
+            var uri = ParseUri((string?)link.Attribute("href"), baseUri);
+            if (uri is not null)
+            {
+                return uri;
+            }
+        }
+
+        return null;
     }
 
     private ParsedArticle ParseAtomEntry(XElement entry, Uri sourceUri)

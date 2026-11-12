@@ -151,4 +151,5 @@
   <data name="SubscriptionExportFailed" xml:space="preserve"><value>Não foi possível exportar as assinaturas: {0}</value></data>
   <data name="TrayOpen" xml:space="preserve"><value>Abrir FluxReader</value></data>
   <data name="TrayExit" xml:space="preserve"><value>Sair</value></data>
+  <data name="FeedCatchUpIncomplete" xml:space="preserve"><value>A sincronização do histórico do feed ainda não foi concluída.</value></data>
 </root>

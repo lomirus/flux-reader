@@ -151,4 +151,5 @@
   <data name="SubscriptionExportFailed" xml:space="preserve"><value>Impossibile esportare gli abbonamenti: {0}</value></data>
   <data name="TrayOpen" xml:space="preserve"><value>Apri FluxReader</value></data>
   <data name="TrayExit" xml:space="preserve"><value>Esci</value></data>
+  <data name="FeedCatchUpIncomplete" xml:space="preserve"><value>Il recupero della cronologia del feed non è ancora completo.</value></data>
 </root>

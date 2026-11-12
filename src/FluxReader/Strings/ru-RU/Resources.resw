@@ -151,4 +151,5 @@
   <data name="SubscriptionExportFailed" xml:space="preserve"><value>Не удалось экспортировать подписки: {0}</value></data>
   <data name="TrayOpen" xml:space="preserve"><value>Открыть FluxReader</value></data>
   <data name="TrayExit" xml:space="preserve"><value>Выход</value></data>
+  <data name="FeedCatchUpIncomplete" xml:space="preserve"><value>Синхронизация истории ленты ещё не завершена.</value></data>
 </root>

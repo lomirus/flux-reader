@@ -151,4 +151,5 @@
   <data name="SubscriptionExportFailed" xml:space="preserve"><value>購読をエクスポートできませんでした: {0}</value></data>
   <data name="TrayOpen" xml:space="preserve"><value>FluxReader を開く</value></data>
   <data name="TrayExit" xml:space="preserve"><value>終了</value></data>
+  <data name="FeedCatchUpIncomplete" xml:space="preserve"><value>フィード履歴の取得が完了していません。</value></data>
 </root>
