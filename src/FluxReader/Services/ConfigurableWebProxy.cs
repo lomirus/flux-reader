@@ -20,8 +20,8 @@ internal sealed class ConfigurableWebProxy : IWebProxy
         }
     }
 
-    public Uri GetProxy(Uri destination) =>
-        Volatile.Read(ref _proxy)?.GetProxy(destination) ?? destination;
+    public Uri? GetProxy(Uri destination) =>
+        Volatile.Read(ref _proxy)?.GetProxy(destination);
 
     public bool IsBypassed(Uri host) =>
         Volatile.Read(ref _proxy)?.IsBypassed(host) ?? true;
