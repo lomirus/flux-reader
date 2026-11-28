@@ -11,7 +11,7 @@
     <IntermediateOutputPath>obj\$(InstallerPlatform)\$(Configuration)\$(ProductVersion)\</IntermediateOutputPath>
     <OutputName>FluxReaderSetup-$(ProductVersion)-$(InstallerPlatform)</OutputName>
     <OutputType>Bundle</OutputType>
-    <DefineConstants>$(DefineConstants);ProductVersion=$(ProductVersion);BundleUpgradeCode=$(BundleUpgradeCode);ApplicationMsi=$(ApplicationMsi);DotNetRuntimeInstaller=$(DotNetRuntimeInstaller);DotNetRuntimeDownloadUrl=$(DotNetRuntimeDownloadUrl);DotNetRuntimeVersion=$(DotNetRuntimeVersion);VCRedistInstaller=$(VCRedistInstaller);VCRedistDownloadUrl=$(VCRedistDownloadUrl);VCRedistVersion=$(VCRedistVersion);WindowsAppRuntimeInstaller=$(WindowsAppRuntimeInstaller);WindowsAppRuntimeDownloadUrl=$(WindowsAppRuntimeDownloadUrl);WindowsAppRuntimePackageVersion=$(WindowsAppRuntimePackageVersion);WindowsAppRuntimeDdlmArchitectureCode=$(WindowsAppRuntimeDdlmArchitectureCode);BundleIcon=$(BundleIcon)</DefineConstants>
+    <DefineConstants>$(DefineConstants);ProductVersion=$(ProductVersion);BundleUpgradeCode=$(BundleUpgradeCode);ApplicationMsi=$(ApplicationMsi);DotNetRuntimeInstaller=$(DotNetRuntimeInstaller);DotNetRuntimeVersion=$(DotNetRuntimeVersion);VCRedistInstaller=$(VCRedistInstaller);VCRedistVersion=$(VCRedistVersion);WindowsAppRuntimeInstaller=$(WindowsAppRuntimeInstaller);WindowsAppRuntimePackageVersion=$(WindowsAppRuntimePackageVersion);WindowsAppRuntimeDdlmArchitectureCode=$(WindowsAppRuntimeDdlmArchitectureCode);BundleIcon=$(BundleIcon)</DefineConstants>
   </PropertyGroup>
 
   <ItemGroup>

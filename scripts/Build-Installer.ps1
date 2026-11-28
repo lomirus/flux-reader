@@ -35,9 +35,8 @@ $setupOutputDirectory = Join-Path $setupRoot 'output'
 $installerDirectory = Join-Path $repositoryRoot 'artifacts\installers'
 $bundleIcon = Join-Path $repositoryRoot 'assets\brand\fluxreader-icon.ico'
 
-# Pin immutable Microsoft payloads so an existing Setup.exe keeps matching the
-# hashes WiX records even after the public "latest" aliases move forward. The
-# explicit SHA-256 values also make the persistent build cache safe to reuse.
+# Pin the Microsoft installers embedded in each bundle. Verify SHA-256 before
+# reusing the build cache or embedding a new download.
 $prerequisitePayloads = @{
     x64 = @{
         DotNet = @{
@@ -300,7 +299,7 @@ try {
     $vcRedistInstaller = Join-Path $prerequisiteCacheDirectory $architecturePrerequisites.VCRedist.FileName
     $windowsAppRuntimeInstaller = Join-Path $prerequisiteCacheDirectory $architecturePrerequisites.WindowsAppRuntime.FileName
 
-    Write-Output "Preparing prerequisite payloads for the online setup ($Architecture)..."
+    Write-Output "Preparing bundled prerequisites for the $Architecture installer..."
     Get-CachedRemoteInstaller `
         -Uri $architecturePrerequisites.DotNet.Url `
         -Destination $dotNetInstaller `
@@ -316,10 +315,6 @@ try {
         -Destination $windowsAppRuntimeInstaller `
         -ExpectedSha256 $architecturePrerequisites.WindowsAppRuntime.Sha256 `
         -Offline:$Offline
-
-    $dotNetDownloadUrl = $architecturePrerequisites.DotNet.Url
-    $vcRedistDownloadUrl = $architecturePrerequisites.VCRedist.Url
-    $windowsAppRuntimeDownloadUrl = $architecturePrerequisites.WindowsAppRuntime.Url
 
     $vcRedistVersion = [System.Diagnostics.FileVersionInfo]::GetVersionInfo($vcRedistInstaller).FileVersion
     if ($vcRedistVersion -notmatch '^\d+\.\d+\.\d+\.\d+$') {
@@ -342,13 +337,10 @@ try {
         "-p:ProductVersion=$Version",
         "-p:ApplicationMsi=$internalMsiPath",
         "-p:DotNetRuntimeInstaller=$dotNetInstaller",
-        "-p:DotNetRuntimeDownloadUrl=$dotNetDownloadUrl",
         "-p:DotNetRuntimeVersion=$requiredDotNetVersion",
         "-p:VCRedistInstaller=$vcRedistInstaller",
-        "-p:VCRedistDownloadUrl=$vcRedistDownloadUrl",
         "-p:VCRedistVersion=$vcRedistVersion",
         "-p:WindowsAppRuntimeInstaller=$windowsAppRuntimeInstaller",
-        "-p:WindowsAppRuntimeDownloadUrl=$windowsAppRuntimeDownloadUrl",
         "-p:WindowsAppRuntimePackageVersion=$windowsAppRuntimePackageVersion",
         "-p:WindowsAppRuntimeDdlmArchitectureCode=$windowsAppRuntimeDdlmArchitectureCode",
         "-p:BundleIcon=$bundleIcon",

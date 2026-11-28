@@ -37,9 +37,8 @@
       Value="Version"
       Bitness="always64" />
 
-    <!-- The runtime redistributable installs four packages required by this
-         unpackaged app. Only invoke its 116 MB online payload when one of the
-         architecture-specific packages is missing. -->
+    <!-- Skip the bundled runtime installer when all four packages for this
+         architecture are already present. -->
     <util:DirectorySearch
       Id="WindowsAppRuntimeFrameworkSearch"
       Variable="WINDOWS_APP_RUNTIME_FRAMEWORK_PRESENT"
@@ -67,8 +66,7 @@
         DisplayName="Microsoft .NET 10 Runtime ($(var.InstallerPlatform))"
         SourceFile="$(var.DotNetRuntimeInstaller)"
         Name="dotnet-runtime-win-$(var.InstallerPlatform).exe"
-        DownloadUrl="$(var.DotNetRuntimeDownloadUrl)"
-        Compressed="no"
+        Compressed="yes"
         Cache="remove"
         PerMachine="yes"
         Permanent="yes"
@@ -87,8 +85,7 @@
         DisplayName="Microsoft Visual C++ Redistributable ($(var.InstallerPlatform))"
         SourceFile="$(var.VCRedistInstaller)"
         Name="vc-redist-$(var.InstallerPlatform).exe"
-        DownloadUrl="$(var.VCRedistDownloadUrl)"
-        Compressed="no"
+        Compressed="yes"
         Cache="remove"
         PerMachine="yes"
         Permanent="yes"
@@ -108,8 +105,7 @@
         DisplayName="Microsoft Windows App Runtime $(var.WindowsAppRuntimePackageVersion) ($(var.InstallerPlatform))"
         SourceFile="$(var.WindowsAppRuntimeInstaller)"
         Name="windows-app-runtime-$(var.InstallerPlatform).exe"
-        DownloadUrl="$(var.WindowsAppRuntimeDownloadUrl)"
-        Compressed="no"
+        Compressed="yes"
         Cache="remove"
         PerMachine="yes"
         Permanent="yes"

@@ -60,7 +60,7 @@ src/
   FluxReader/            WinUI 3, MVVM, SQLite, refresh, notifications, and system tray
 installer/
   FluxReader.Installer/  WiX MSI embedded in Setup
-  FluxReader.Setup/      WiX Burn online installer
+  FluxReader.Setup/      WiX Burn installer with bundled runtimes
 tests/
   FluxReader.Core.Tests/ Unit tests for core logic
 ```
@@ -131,9 +131,9 @@ Verify these in the Windows 11 app after changing WebView2 loading or visibility
 
 3. Collect `FluxReaderSetup-{version}-{architecture}.exe` from `artifacts\installers`.
 
-The build script pins the .NET 10 Runtime, Visual C++ Runtime, and Windows App Runtime 2.4 payloads and caches them by architecture in `artifacts\cache\prerequisites`. Cached files are verified with SHA-256 before reuse. `-Offline` skips restore and fails when either NuGet assets or prerequisite payloads are incomplete.
+The build script pins the .NET 10 Runtime, Visual C++ Redistributable, and Windows App Runtime 2.4 installers, caches them by architecture in `artifacts\cache\prerequisites`, and embeds them in Setup. Cached files are verified with SHA-256 before reuse. `-Offline` skips restore and fails when either NuGet assets or prerequisite payloads are incomplete.
 
-Setup installs FluxReader to `Program Files\FluxReader`, creates a Start menu shortcut, supports uninstall from **Installed apps**, and upgrades older versions. A machine without the required runtimes needs internet access during installation. The bundle does not create a Windows system restore point; MSI transactional rollback remains enabled.
+Setup installs FluxReader to `Program Files\FluxReader`, creates a Start menu shortcut, supports uninstall from **Installed apps**, and upgrades older versions. It installs missing runtimes from the bundle, so the target machine can be offline. Setup uses MSI transactional rollback for installation failures without creating a Windows system restore point.
 
 An MSI cannot overwrite an already published or installed build with the same version. Increment the version whenever published content changes.
 
