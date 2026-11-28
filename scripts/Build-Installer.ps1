@@ -25,6 +25,7 @@ $runtimeIdentifier = "win-$Architecture"
 $appProject = Join-Path $repositoryRoot 'src\FluxReader\FluxReader.csproj'
 $installerProject = Join-Path $repositoryRoot 'installer\FluxReader.Installer\FluxReader.Installer.wixproj'
 $setupProject = Join-Path $repositoryRoot 'installer\FluxReader.Setup\FluxReader.Setup.wixproj'
+$runtimeDetectionProject = Join-Path $repositoryRoot 'installer\FluxReader.Setup\RuntimeDetection\RuntimeDetection.vcxproj'
 $nugetConfig = Join-Path $repositoryRoot 'NuGet.Config'
 $runtimePublishRoot = Join-Path $repositoryRoot "artifacts\publish\$runtimeIdentifier"
 $publishDirectory = Join-Path $runtimePublishRoot 'setup'
@@ -34,9 +35,19 @@ $prerequisiteCacheDirectory = Join-Path $repositoryRoot "artifacts\cache\prerequ
 $setupOutputDirectory = Join-Path $setupRoot 'output'
 $installerDirectory = Join-Path $repositoryRoot 'artifacts\installers'
 $bundleIcon = Join-Path $repositoryRoot 'assets\brand\fluxreader-icon.ico'
+$nativePlatform = if ($Architecture -eq 'arm64') { 'ARM64' } else { 'x64' }
+$vcComponent = if ($Architecture -eq 'arm64') { 'ARM64' } else { 'x86.x64' }
+$vswhere = Join-Path ${env:ProgramFiles(x86)} 'Microsoft Visual Studio\Installer\vswhere.exe'
+$msbuild = if (Test-Path -LiteralPath $vswhere -PathType Leaf) {
+    & $vswhere -latest -products '*' -version '[18.0,)' -requires Microsoft.Component.MSBuild "Microsoft.VisualStudio.Component.VC.Tools.$vcComponent" -find 'MSBuild\Current\Bin\MSBuild.exe' | Select-Object -First 1
+}
+if (-not $msbuild) {
+    throw "Visual Studio 2026 Build Tools with MSVC for $nativePlatform are required to build Setup."
+}
 
-# Pin the Microsoft installers embedded in each bundle. Verify SHA-256 before
-# reusing the build cache or embedding a new download.
+# Pin immutable Microsoft payloads so an existing Setup.exe keeps matching the
+# hashes WiX records even after the public "latest" aliases move forward. The
+# explicit SHA-256 values also make the persistent build cache safe to reuse.
 $prerequisitePayloads = @{
     x64 = @{
         DotNet = @{
@@ -74,10 +85,6 @@ $prerequisitePayloads = @{
     }
 }
 $windowsAppRuntimePackageVersion = '2.4.0.0'
-$windowsAppRuntimeDdlmArchitectureCode = @{
-    x64 = 'x6'
-    arm64 = 'a6'
-}[$Architecture]
 
 $versionParts = $Version.Split('.') | ForEach-Object { [int]$_ }
 if ($versionParts[0] -gt 255 -or $versionParts[1] -gt 255 -or $versionParts[2] -gt 65535) {
@@ -299,7 +306,7 @@ try {
     $vcRedistInstaller = Join-Path $prerequisiteCacheDirectory $architecturePrerequisites.VCRedist.FileName
     $windowsAppRuntimeInstaller = Join-Path $prerequisiteCacheDirectory $architecturePrerequisites.WindowsAppRuntime.FileName
 
-    Write-Output "Preparing bundled prerequisites for the $Architecture installer..."
+    Write-Output "Preparing prerequisite payloads for the online setup ($Architecture)..."
     Get-CachedRemoteInstaller `
         -Uri $architecturePrerequisites.DotNet.Url `
         -Destination $dotNetInstaller `
@@ -316,6 +323,10 @@ try {
         -ExpectedSha256 $architecturePrerequisites.WindowsAppRuntime.Sha256 `
         -Offline:$Offline
 
+    $dotNetDownloadUrl = $architecturePrerequisites.DotNet.Url
+    $vcRedistDownloadUrl = $architecturePrerequisites.VCRedist.Url
+    $windowsAppRuntimeDownloadUrl = $architecturePrerequisites.WindowsAppRuntime.Url
+
     $vcRedistVersion = [System.Diagnostics.FileVersionInfo]::GetVersionInfo($vcRedistInstaller).FileVersion
     if ($vcRedistVersion -notmatch '^\d+\.\d+\.\d+\.\d+$') {
         throw "Unable to determine the Visual C++ Redistributable version from '$vcRedistInstaller'."
@@ -328,6 +339,22 @@ try {
         )
     }
 
+    $nativeBuildArguments = @(
+        $runtimeDetectionProject,
+        '-verbosity:minimal',
+        "-p:Configuration=$Configuration",
+        "-p:Platform=$nativePlatform",
+        "-p:RestoreConfigFile=$nugetConfig"
+    )
+    if (-not $Offline) {
+        $nativeBuildArguments += '-restore'
+    }
+    & $msbuild @nativeBuildArguments
+    if ($LASTEXITCODE -ne 0) {
+        throw "Runtime detection build failed with exit code $LASTEXITCODE."
+    }
+    $runtimeDetectionDll = Join-Path (Split-Path -Parent $runtimeDetectionProject) "bin\$nativePlatform\$Configuration\FluxReader.Setup.RuntimeDetection.dll"
+
     $internalMsiPath = Join-Path $internalMsiDirectory "$internalMsiOutputName.msi"
     Invoke-DotNet @(
         'build', $setupProject,
@@ -337,12 +364,15 @@ try {
         "-p:ProductVersion=$Version",
         "-p:ApplicationMsi=$internalMsiPath",
         "-p:DotNetRuntimeInstaller=$dotNetInstaller",
+        "-p:DotNetRuntimeDownloadUrl=$dotNetDownloadUrl",
         "-p:DotNetRuntimeVersion=$requiredDotNetVersion",
         "-p:VCRedistInstaller=$vcRedistInstaller",
+        "-p:VCRedistDownloadUrl=$vcRedistDownloadUrl",
         "-p:VCRedistVersion=$vcRedistVersion",
         "-p:WindowsAppRuntimeInstaller=$windowsAppRuntimeInstaller",
+        "-p:WindowsAppRuntimeDownloadUrl=$windowsAppRuntimeDownloadUrl",
         "-p:WindowsAppRuntimePackageVersion=$windowsAppRuntimePackageVersion",
-        "-p:WindowsAppRuntimeDdlmArchitectureCode=$windowsAppRuntimeDdlmArchitectureCode",
+        "-p:RuntimeDetectionDll=$runtimeDetectionDll",
         "-p:BundleIcon=$bundleIcon",
         "-p:OutputPath=$setupOutputDirectory"
     )
@@ -356,6 +386,11 @@ $setupPath = Join-Path $installerDirectory "FluxReaderSetup-$Version-$Architectu
 
 if (-not (Test-Path -LiteralPath $builtSetupPath)) {
     throw "Installer build completed without producing '$builtSetupPath'."
+}
+
+$setupSize = (Get-Item -LiteralPath $builtSetupPath).Length
+if ($setupSize -gt 15MB) {
+    throw "Setup exceeds the 15 MiB download budget ($setupSize bytes). Check that prerequisite installers are external."
 }
 
 Copy-Item -LiteralPath $builtSetupPath -Destination $setupPath -Force

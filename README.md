@@ -15,7 +15,7 @@ FluxReader requires Windows 11 and is available for x64 and ARM64 PCs.
 1. Download the matching `FluxReaderSetup` executable from [GitHub Releases](https://github.com/lomirus/flux-reader/releases).
 2. Run Setup and launch FluxReader from the Start menu.
 
-Setup includes the required Microsoft runtimes and installs any that are missing. Once downloaded, Setup can run offline. Windows may show an **Unknown publisher** warning because current builds are unsigned.
+Setup installs missing Microsoft runtimes when required, so installation may need an internet connection. Current builds are unsigned; Windows may display an **Unknown publisher** warning for files downloaded from the internet.
 
 ## About FluxReader
 

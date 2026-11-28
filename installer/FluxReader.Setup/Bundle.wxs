@@ -20,6 +20,7 @@
         SuppressOptionsUI="yes"
         LaunchTarget="[ProgramFiles6432Folder]FluxReader\FluxReader.exe"
         LaunchWorkingFolder="[ProgramFiles6432Folder]FluxReader" />
+      <Payload Id="RuntimeDetection" SourceFile="$(var.RuntimeDetectionDll)" bal:BAFunctions="yes" />
     </BootstrapperApplication>
 
     <netfx:DotNetCoreSearch
@@ -37,28 +38,11 @@
       Value="Version"
       Bitness="always64" />
 
-    <!-- Skip the bundled runtime installer when all four packages for this
-         architecture are already present. -->
-    <util:DirectorySearch
-      Id="WindowsAppRuntimeFrameworkSearch"
-      Variable="WINDOWS_APP_RUNTIME_FRAMEWORK_PRESENT"
-      Path="[ProgramFiles64Folder]WindowsApps\Microsoft.WindowsAppRuntime.2_$(var.WindowsAppRuntimePackageVersion)_$(var.InstallerPlatform)__8wekyb3d8bbwe"
-      Result="exists" />
-    <util:DirectorySearch
-      Id="WindowsAppRuntimeMainSearch"
-      Variable="WINDOWS_APP_RUNTIME_MAIN_PRESENT"
-      Path="[ProgramFiles64Folder]WindowsApps\MicrosoftCorporationII.WinAppRuntime.Main.2_$(var.WindowsAppRuntimePackageVersion)_$(var.InstallerPlatform)__8wekyb3d8bbwe"
-      Result="exists" />
-    <util:DirectorySearch
-      Id="WindowsAppRuntimeSingletonSearch"
-      Variable="WINDOWS_APP_RUNTIME_SINGLETON_PRESENT"
-      Path="[ProgramFiles64Folder]WindowsApps\MicrosoftCorporationII.WinAppRuntime.Singleton_800$(var.WindowsAppRuntimePackageVersion)_$(var.InstallerPlatform)__8wekyb3d8bbwe"
-      Result="exists" />
-    <util:DirectorySearch
-      Id="WindowsAppRuntimeDdlmSearch"
-      Variable="WINDOWS_APP_RUNTIME_DDLM_PRESENT"
-      Path="[ProgramFiles64Folder]WindowsApps\Microsoft.WinAppRuntime.DDLM.$(var.WindowsAppRuntimePackageVersion)-$(var.WindowsAppRuntimeDdlmArchitectureCode)_$(var.WindowsAppRuntimePackageVersion)_$(var.InstallerPlatform)__8wekyb3d8bbwe"
-      Result="exists" />
+    <!-- RuntimeDetection checks registered packages for the bundle's
+         architecture. Windows 11 tracks dynamic dependency lifetime itself. -->
+    <Variable Name="WINDOWS_APP_RUNTIME_FRAMEWORK_VERSION" Type="version" Value="0.0.0.0" />
+    <Variable Name="WINDOWS_APP_RUNTIME_MAIN_VERSION" Type="version" Value="0.0.0.0" />
+    <Variable Name="WINDOWS_APP_RUNTIME_SINGLETON_VERSION" Type="version" Value="0.0.0.0" />
 
     <Chain DisableSystemRestore="yes">
       <ExePackage
@@ -66,7 +50,8 @@
         DisplayName="Microsoft .NET 10 Runtime ($(var.InstallerPlatform))"
         SourceFile="$(var.DotNetRuntimeInstaller)"
         Name="dotnet-runtime-win-$(var.InstallerPlatform).exe"
-        Compressed="yes"
+        DownloadUrl="$(var.DotNetRuntimeDownloadUrl)"
+        Compressed="no"
         Cache="remove"
         PerMachine="yes"
         Permanent="yes"
@@ -85,7 +70,8 @@
         DisplayName="Microsoft Visual C++ Redistributable ($(var.InstallerPlatform))"
         SourceFile="$(var.VCRedistInstaller)"
         Name="vc-redist-$(var.InstallerPlatform).exe"
-        Compressed="yes"
+        DownloadUrl="$(var.VCRedistDownloadUrl)"
+        Compressed="no"
         Cache="remove"
         PerMachine="yes"
         Permanent="yes"
@@ -105,12 +91,13 @@
         DisplayName="Microsoft Windows App Runtime $(var.WindowsAppRuntimePackageVersion) ($(var.InstallerPlatform))"
         SourceFile="$(var.WindowsAppRuntimeInstaller)"
         Name="windows-app-runtime-$(var.InstallerPlatform).exe"
-        Compressed="yes"
+        DownloadUrl="$(var.WindowsAppRuntimeDownloadUrl)"
+        Compressed="no"
         Cache="remove"
         PerMachine="yes"
         Permanent="yes"
         Vital="yes"
-        DetectCondition="WINDOWS_APP_RUNTIME_FRAMEWORK_PRESENT AND WINDOWS_APP_RUNTIME_MAIN_PRESENT AND WINDOWS_APP_RUNTIME_SINGLETON_PRESENT AND WINDOWS_APP_RUNTIME_DDLM_PRESENT"
+        DetectCondition="WINDOWS_APP_RUNTIME_FRAMEWORK_VERSION &gt;= v$(var.WindowsAppRuntimePackageVersion) AND WINDOWS_APP_RUNTIME_MAIN_VERSION &gt;= v$(var.WindowsAppRuntimePackageVersion) AND WINDOWS_APP_RUNTIME_SINGLETON_VERSION &gt;= v800$(var.WindowsAppRuntimePackageVersion)"
         InstallArguments="--quiet">
         <ExitCode Value="0" Behavior="success" />
         <ExitCode Behavior="error" />
