@@ -45,8 +45,7 @@ public partial class App : Application
             Localization,
             Path.Combine(dataDirectory, iconCacheFolderName),
             Proxy);
-        _notificationService = new NotificationService(
-            Path.Combine(dataDirectory, "notifications.log"));
+        _notificationService = new NotificationService();
         _notificationService.Activated += NotificationService_Activated;
         _notificationService.Register();
     }
@@ -278,12 +277,8 @@ public partial class App : Application
         if (sender is MainWindow mainWindow)
         {
             mainWindow.ViewModel.PropertyChanged -= ViewModel_PropertyChanged;
-        }
-
-        if (sender is Window window)
-        {
-            window.AppWindow.Closing -= Window_Closing;
-            window.Closed -= Window_Closed;
+            mainWindow.AppWindow.Closing -= Window_Closing;
+            mainWindow.Closed -= Window_Closed;
         }
 
         DisposeSystemTrayIcon();

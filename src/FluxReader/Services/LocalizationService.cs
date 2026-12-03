@@ -28,11 +28,6 @@ public sealed class LocalizationService
 
     public void SetLanguage(AppLanguage language)
     {
-        if (!Enum.IsDefined(language))
-        {
-            language = AppLanguage.English;
-        }
-
         CurrentLanguage = language;
         var languageTag = GetLanguageTag(language);
         CurrentCulture = CultureInfo.GetCultureInfo(languageTag);
@@ -44,9 +39,7 @@ public sealed class LocalizationService
     }
 
     public AppLanguage ResolveLanguage(AppLanguage? language) =>
-        language is { } value && Enum.IsDefined(value)
-            ? value
-            : DetectedSystemLanguage;
+        language ?? DetectedSystemLanguage;
 
     public string GetString(string key) =>
         _resources.GetValue(key, _resourceContext).ValueAsString;

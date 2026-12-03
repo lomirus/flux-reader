@@ -9,23 +9,13 @@ namespace FluxReader.Services;
 public sealed class NotificationService : IDisposable
 {
     private const int MaximumArticleDescriptionLength = 256;
-    private readonly string _logPath;
-    private readonly object _logSync = new();
-    private readonly object _showSync = new();
+    private readonly Lock _showSync = new();
     private AppNotificationManager? _manager;
     private bool _registered;
-
-    public NotificationService(string logPath)
-    {
-        ArgumentException.ThrowIfNullOrWhiteSpace(logPath);
-        _logPath = logPath;
-    }
 
     public event EventHandler<NotificationInvokedEventArgs>? Activated;
 
     public bool IsAvailable => _registered;
-
-    public string LogPath => _logPath;
 
     public void Register()
     {
@@ -60,11 +50,11 @@ public sealed class NotificationService : IDisposable
 
             _manager = null;
             _registered = false;
-            LogFailure("Register", exception);
+            DiagnosticLog.Error("notifications.register_failed", exception);
         }
     }
 
-    public Task ShowNewArticlesAsync(
+    public void ShowNewArticles(
         IReadOnlyList<InsertedArticle> articles,
         string? feedIconUrl,
         CancellationToken cancellationToken = default)
@@ -74,7 +64,7 @@ public sealed class NotificationService : IDisposable
         var manager = _manager;
         if (!_registered || manager is null || articles.Count == 0)
         {
-            return Task.CompletedTask;
+            return;
         }
 
         cancellationToken.ThrowIfCancellationRequested();
@@ -85,7 +75,7 @@ public sealed class NotificationService : IDisposable
             manager = _manager;
             if (!_registered || manager is null)
             {
-                return Task.CompletedTask;
+                return;
             }
 
             foreach (var article in articles)
@@ -94,7 +84,6 @@ public sealed class NotificationService : IDisposable
                 var description = ArticleContentParser.CreatePreviewText(
                     article.Article.Summary,
                     article.Article.Content,
-                    article.Article.Link,
                     MaximumArticleDescriptionLength);
                 ShowNewArticle(
                     manager,
@@ -104,11 +93,9 @@ public sealed class NotificationService : IDisposable
                     iconUri);
             }
         }
-
-        return Task.CompletedTask;
     }
 
-    private void ShowNewArticle(
+    private static void ShowNewArticle(
         AppNotificationManager manager,
         long articleId,
         string articleTitle,
@@ -133,7 +120,7 @@ public sealed class NotificationService : IDisposable
         }
         catch (Exception exception)
         {
-            LogFailure("Show", exception);
+            DiagnosticLog.Error("notifications.show_failed", exception, new { articleId });
         }
     }
 
@@ -152,7 +139,7 @@ public sealed class NotificationService : IDisposable
         }
         catch (Exception exception)
         {
-            LogFailure("Unregister", exception);
+            DiagnosticLog.Error("notifications.unregister_failed", exception);
         }
         finally
         {
@@ -182,35 +169,6 @@ public sealed class NotificationService : IDisposable
         Path.GetExtension(uri.AbsolutePath).ToLowerInvariant() is ".png" or ".jpg" or ".svg"
             ? uri
             : null;
-
-    private void LogFailure(string operation, Exception exception)
-    {
-        try
-        {
-            var directory = Path.GetDirectoryName(_logPath);
-            if (!string.IsNullOrEmpty(directory))
-            {
-                Directory.CreateDirectory(directory);
-            }
-
-            var entry = $"""
-                [{DateTimeOffset.Now:O}] {operation} failed
-                Exception: {exception.GetType().FullName}
-                HResult: 0x{exception.HResult:X8}
-                {exception}
-
-                """;
-
-            lock (_logSync)
-            {
-                File.AppendAllText(_logPath, entry);
-            }
-        }
-        catch
-        {
-            // Logging must not turn optional notification failures into application failures.
-        }
-    }
 }
 
 public sealed class NotificationInvokedEventArgs(long? articleId) : EventArgs

@@ -10,6 +10,7 @@ namespace FluxReader.Data;
 
 public sealed class RssRepository
 {
+    private const int CurrentSchemaVersion = 2;
     private readonly string _connectionString;
     private readonly LocalizationService _localization;
     private readonly SemaphoreSlim _gate = new(1, 1);
@@ -56,7 +57,8 @@ public sealed class RssRepository
                     created_utc         TEXT NOT NULL,
                     last_refreshed_utc  TEXT NULL,
                     etag                TEXT NULL,
-                    last_modified_utc   TEXT NULL
+                    last_modified_utc   TEXT NULL,
+                    sync_state          TEXT NULL
                 );
 
                 CREATE TABLE IF NOT EXISTS articles (
@@ -82,8 +84,7 @@ public sealed class RssRepository
                     ON feeds(group_id, title COLLATE NOCASE);
                 """;
             await command.ExecuteNonQueryAsync(cancellationToken);
-            await MigrateArticleContentToHtmlAsync(connection, cancellationToken);
-            await MigrateFeedSyncStateAsync(connection, cancellationToken);
+            await MigrateSchemaAsync(connection, cancellationToken);
         }
         finally
         {
@@ -199,50 +200,56 @@ public sealed class RssRepository
                 feedFilter = $"AND a.feed_id IN ({string.Join(", ", parameterNames)})";
             }
 
-            command.CommandText = $"""
-                SELECT a.id, a.feed_id, a.external_id, f.title, a.title, a.link,
-                       a.author, a.published_utc, a.summary, a.content,
-                       a.is_read
-                FROM articles a
-                INNER JOIN feeds f ON f.id = a.feed_id
-                WHERE 1 = 1
-                  {feedFilter}
-                  AND ($group_id IS NULL OR f.group_id = $group_id)
-                  AND ($filter <> 1 OR a.is_read = 0)
-                  AND ($search_query IS NULL OR
-                       article_search_rank(a.title, a.summary, a.content, $search_query) >= 0)
-                ORDER BY CASE WHEN $search_query IS NULL THEN 0
-                              ELSE article_search_rank(
-                                  a.title, a.summary, a.content, $search_query)
-                         END,
-                         COALESCE(a.published_utc, a.inserted_utc) DESC,
-                         a.id DESC
-                LIMIT 2000;
-                """;
+            var trimmedSearchQuery = string.IsNullOrWhiteSpace(searchQuery) ? null : searchQuery.Trim();
+            command.CommandText = trimmedSearchQuery is null
+                ? $"""
+                    SELECT a.id, a.feed_id, a.external_id, f.title, a.title, a.link,
+                           a.author, a.published_utc, a.summary, a.content,
+                           a.is_read
+                    FROM articles a
+                    INNER JOIN feeds f ON f.id = a.feed_id
+                    WHERE 1 = 1
+                      {feedFilter}
+                      AND ($group_id IS NULL OR f.group_id = $group_id)
+                      AND ($filter <> 1 OR a.is_read = 0)
+                    ORDER BY COALESCE(a.published_utc, a.inserted_utc) DESC,
+                             a.id DESC
+                    LIMIT 2000;
+                    """
+                : $"""
+                    WITH ranked AS MATERIALIZED (
+                        SELECT a.id, a.feed_id, a.external_id, f.title AS feed_title, a.title, a.link,
+                               a.author, a.published_utc, a.summary, a.content,
+                               a.is_read, a.inserted_utc,
+                               article_search_rank(a.title, a.summary, a.content, $search_query) AS search_rank
+                        FROM articles a
+                        INNER JOIN feeds f ON f.id = a.feed_id
+                        WHERE 1 = 1
+                          {feedFilter}
+                          AND ($group_id IS NULL OR f.group_id = $group_id)
+                          AND ($filter <> 1 OR a.is_read = 0)
+                    )
+                    SELECT id, feed_id, external_id, feed_title, title, link,
+                           author, published_utc, summary, content, is_read
+                    FROM ranked
+                    WHERE search_rank >= 0
+                    ORDER BY search_rank,
+                             COALESCE(published_utc, inserted_utc) DESC,
+                             id DESC
+                    LIMIT 2000;
+                    """;
             command.Parameters.AddWithValue("$group_id", groupId is null ? DBNull.Value : groupId.Value);
             command.Parameters.AddWithValue("$filter", (int)filter);
-            command.Parameters.AddWithValue(
-                "$search_query",
-                string.IsNullOrWhiteSpace(searchQuery) ? DBNull.Value : searchQuery.Trim());
+            if (trimmedSearchQuery is not null)
+            {
+                command.Parameters.AddWithValue("$search_query", trimmedSearchQuery);
+            }
 
             var articles = new List<Article>();
             await using var reader = await command.ExecuteReaderAsync(cancellationToken);
             while (await reader.ReadAsync(cancellationToken))
             {
-                articles.Add(new Article
-                {
-                    Id = reader.GetInt64(0),
-                    FeedId = reader.GetInt64(1),
-                    ExternalId = reader.GetString(2),
-                    FeedTitle = reader.GetString(3),
-                    Title = reader.GetString(4),
-                    Link = reader.GetString(5),
-                    Author = reader.GetString(6),
-                    PublishedAt = ReadDate(reader, 7),
-                    Summary = reader.GetString(8),
-                    Content = reader.GetString(9),
-                    IsRead = reader.GetBoolean(10)
-                });
+                articles.Add(ReadArticle(reader));
             }
 
             return articles;
@@ -273,25 +280,7 @@ public sealed class RssRepository
             command.Parameters.AddWithValue("$article_id", articleId);
 
             await using var reader = await command.ExecuteReaderAsync(cancellationToken);
-            if (!await reader.ReadAsync(cancellationToken))
-            {
-                return null;
-            }
-
-            return new Article
-            {
-                Id = reader.GetInt64(0),
-                FeedId = reader.GetInt64(1),
-                ExternalId = reader.GetString(2),
-                FeedTitle = reader.GetString(3),
-                Title = reader.GetString(4),
-                Link = reader.GetString(5),
-                Author = reader.GetString(6),
-                PublishedAt = ReadDate(reader, 7),
-                Summary = reader.GetString(8),
-                Content = reader.GetString(9),
-                IsRead = reader.GetBoolean(10)
-            };
+            return await reader.ReadAsync(cancellationToken) ? ReadArticle(reader) : null;
         }
         finally
         {
@@ -313,6 +302,7 @@ public sealed class RssRepository
         {
             await using var connection = await OpenConnectionAsync(cancellationToken);
             await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
+            long feedId;
             await using (var command = connection.CreateCommand())
             {
                 command.Transaction = (SqliteTransaction)transaction;
@@ -332,19 +322,11 @@ public sealed class RssRepository
                         etag = CASE WHEN feeds.sync_state IS NULL THEN excluded.etag ELSE feeds.etag END,
                         last_modified_utc = CASE WHEN feeds.sync_state IS NULL THEN excluded.last_modified_utc ELSE feeds.last_modified_utc END,
                         group_id = excluded.group_id,
-                        sync_state = COALESCE(feeds.sync_state, excluded.sync_state);
+                        sync_state = COALESCE(feeds.sync_state, excluded.sync_state)
+                    RETURNING id;
                     """;
                 AddFeedParameters(command, feedUri, parsedFeed, etag, lastModifiedAt, groupId);
                 command.Parameters.AddWithValue("$sync_state", syncState is null ? DBNull.Value : JsonSerializer.Serialize(syncState));
-                await command.ExecuteNonQueryAsync(cancellationToken);
-            }
-
-            long feedId;
-            await using (var command = connection.CreateCommand())
-            {
-                command.Transaction = (SqliteTransaction)transaction;
-                command.CommandText = "SELECT id FROM feeds WHERE url = $url COLLATE NOCASE;";
-                command.Parameters.AddWithValue("$url", feedUri.AbsoluteUri);
                 feedId = (long)(await command.ExecuteScalarAsync(cancellationToken)
                                 ?? throw new InvalidOperationException(
                                     _localization.GetString("SubscriptionSaveFailed")));
@@ -592,9 +574,6 @@ public sealed class RssRepository
         }
     }
 
-    public Task DeleteFeedAsync(long feedId, CancellationToken cancellationToken = default) =>
-        DeleteFeedsAsync([feedId], cancellationToken);
-
     public Task DeleteFeedsAsync(
         IReadOnlyCollection<long> feedIds,
         CancellationToken cancellationToken = default) =>
@@ -678,12 +657,6 @@ public sealed class RssRepository
             _gate.Release();
         }
     }
-
-    public Task SetFeedGroupAsync(
-        long feedId,
-        long? groupId,
-        CancellationToken cancellationToken = default) =>
-        SetFeedsGroupAsync([feedId], groupId, cancellationToken);
 
     public Task SetFeedsGroupAsync(
         IReadOnlyCollection<long> feedIds,
@@ -817,7 +790,7 @@ public sealed class RssRepository
         return insertedArticles;
     }
 
-    private static async Task MigrateArticleContentToHtmlAsync(
+    private static async Task MigrateSchemaAsync(
         SqliteConnection connection,
         CancellationToken cancellationToken)
     {
@@ -826,26 +799,11 @@ public sealed class RssRepository
         var version = Convert.ToInt32(
             await versionCommand.ExecuteScalarAsync(cancellationToken),
             CultureInfo.InvariantCulture);
-        if (version >= 1)
+        if (version >= CurrentSchemaVersion)
         {
             return;
         }
 
-        await using var migrationCommand = connection.CreateCommand();
-        migrationCommand.CommandText = """
-            UPDATE feeds SET
-                etag = NULL,
-                last_modified_utc = NULL
-            WHERE EXISTS (
-                SELECT 1 FROM articles WHERE articles.feed_id = feeds.id
-            );
-            PRAGMA user_version = 1;
-            """;
-        await migrationCommand.ExecuteNonQueryAsync(cancellationToken);
-    }
-
-    private static async Task MigrateFeedSyncStateAsync(SqliteConnection connection, CancellationToken cancellationToken)
-    {
         await using var transaction = await connection.BeginTransactionAsync(cancellationToken);
         await using var command = connection.CreateCommand();
         command.Transaction = (SqliteTransaction)transaction;
@@ -856,8 +814,25 @@ public sealed class RssRepository
             await command.ExecuteNonQueryAsync(cancellationToken);
         }
 
+        command.CommandText = $"PRAGMA user_version = {CurrentSchemaVersion};";
+        await command.ExecuteNonQueryAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
     }
+
+    private static Article ReadArticle(SqliteDataReader reader) => new()
+    {
+        Id = reader.GetInt64(0),
+        FeedId = reader.GetInt64(1),
+        ExternalId = reader.GetString(2),
+        FeedTitle = reader.GetString(3),
+        Title = reader.GetString(4),
+        Link = reader.GetString(5),
+        Author = reader.GetString(6),
+        PublishedAt = ReadDate(reader, 7),
+        Summary = reader.GetString(8),
+        Content = reader.GetString(9),
+        IsRead = reader.GetBoolean(10)
+    };
 
     private async Task<SqliteConnection> OpenConnectionAsync(CancellationToken cancellationToken)
     {

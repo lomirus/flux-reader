@@ -1,6 +1,5 @@
 using System.Net;
 using System.Net.Http.Headers;
-using System.Text;
 using FluxReader.Core.Models;
 using FluxReader.Core.Services;
 using FluxReader.Data;
@@ -35,20 +34,7 @@ public sealed class RssRefreshService : IDisposable
             RssParserString.UntitledArticle => "UntitledArticle",
             _ => throw new ArgumentOutOfRangeException(nameof(key), key, null)
         }));
-        _timeoutHandler = new RequestTimeoutHandler(new SocketsHttpHandler
-        {
-            AutomaticDecompression = DecompressionMethods.All,
-            AllowAutoRedirect = true,
-            MaxAutomaticRedirections = 8,
-            Proxy = proxy,
-            UseProxy = true
-        }, SettingsService.DefaultRequestTimeoutSeconds);
-        _httpClient = new HttpClient(_timeoutHandler)
-        {
-            Timeout = Timeout.InfiniteTimeSpan
-        };
-        var applicationVersion = typeof(RssRefreshService).Assembly.GetName().Version?.ToString(3) ?? "0.0.0";
-        _httpClient.DefaultRequestHeaders.UserAgent.ParseAdd($"FluxReader/{applicationVersion} (+Windows 11 RSS Reader)");
+        (_httpClient, _timeoutHandler) = HttpClientHelper.CreateClient(proxy);
         _httpClient.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/atom+xml"));
         _httpClient.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/rss+xml"));
         _httpClient.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/xml", 0.9));
@@ -95,7 +81,7 @@ public sealed class RssRefreshService : IDisposable
             feed.ETag,
             feed.LastModifiedAt,
             TryCreateIconUri(feed.IconUrl),
-            TryCreateHttpUri(feed.SiteUrl),
+            HttpUri.TryCreate(feed.SiteUrl),
             feed.SyncState,
             cancellationToken);
 
@@ -105,8 +91,7 @@ public sealed class RssRefreshService : IDisposable
             await _repository.TouchFeedAsync(feed.Id, iconUrl, cancellationToken);
             return new FeedRefreshResult(
                 iconUrl,
-                Array.Empty<InsertedArticle>(),
-                true);
+                Array.Empty<InsertedArticle>());
         }
 
         var parsedFeed = download.ParsedFeed
@@ -122,7 +107,6 @@ public sealed class RssRefreshService : IDisposable
         return new FeedRefreshResult(
             parsedFeed.IconUri?.AbsoluteUri ?? string.Empty,
             insertedArticles,
-            false,
             download.OlderPagesError);
     }
 
@@ -208,7 +192,10 @@ public sealed class RssRefreshService : IDisposable
 
             await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
             using var reader = new StreamReader(stream, detectEncodingFromByteOrderMarks: true);
-            var html = await ReadLimitedAsync(reader, cancellationToken);
+            var html = await HttpClientHelper.ReadLimitedAsync(
+                reader,
+                MaximumWebsiteHtmlCharacters,
+                cancellationToken);
             var finalPageUri = response.RequestMessage?.RequestUri ?? siteUri;
             var candidates = WebsiteIconParser.FindIconUris(html, finalPageUri)
                 .Append(CreateDefaultIconUri(finalPageUri))
@@ -260,47 +247,18 @@ public sealed class RssRefreshService : IDisposable
         }
     }
 
-    private static async Task<string> ReadLimitedAsync(
-        StreamReader reader,
-        CancellationToken cancellationToken)
-    {
-        var html = new StringBuilder();
-        var buffer = new char[8_192];
-        while (html.Length < MaximumWebsiteHtmlCharacters)
-        {
-            var remaining = Math.Min(buffer.Length, MaximumWebsiteHtmlCharacters - html.Length);
-            var read = await reader.ReadAsync(buffer.AsMemory(0, remaining), cancellationToken);
-            if (read == 0)
-            {
-                break;
-            }
-
-            html.Append(buffer, 0, read);
-        }
-
-        return html.ToString();
-    }
-
     private static Uri CreateDefaultIconUri(Uri siteUri) =>
         new(siteUri.GetLeftPart(UriPartial.Authority) + "/favicon.ico", UriKind.Absolute);
 
-    private static Uri? TryCreateHttpUri(string value) =>
-        Uri.TryCreate(value, UriKind.Absolute, out var uri) &&
-        (uri.Scheme == Uri.UriSchemeHttps || uri.Scheme == Uri.UriSchemeHttp)
-            ? uri
-            : null;
-
     private static Uri? TryCreateIconUri(string value) =>
         Uri.TryCreate(value, UriKind.Absolute, out var uri) &&
-        (uri.Scheme == Uri.UriSchemeHttps ||
-         uri.Scheme == Uri.UriSchemeHttp ||
-         uri.IsFile)
+        (HttpUri.IsHttp(uri) || uri.IsFile)
             ? uri
             : null;
 
     private void EnsureSupportedUri(Uri uri)
     {
-        if (!uri.IsAbsoluteUri || (uri.Scheme != Uri.UriSchemeHttps && uri.Scheme != Uri.UriSchemeHttp))
+        if (!HttpUri.IsHttp(uri))
         {
             throw new ArgumentException(_localization.GetString("InvalidFeedAddress"), nameof(uri));
         }
@@ -319,5 +277,4 @@ public sealed class RssRefreshService : IDisposable
 public sealed record FeedRefreshResult(
     string FeedIconUrl,
     IReadOnlyList<InsertedArticle> NewArticles,
-    bool NotModified,
     Exception? OlderPagesError = null);

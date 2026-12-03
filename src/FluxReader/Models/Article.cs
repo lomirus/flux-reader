@@ -8,6 +8,7 @@ namespace FluxReader.Models;
 public sealed partial class Article : ObservableObject
 {
     private const int MaximumListPreviewLength = 256;
+    private string? _listPreview;
 
     public long Id { get; init; }
 
@@ -51,18 +52,12 @@ public sealed partial class Article : ObservableObject
 
     public string DisplayContent => string.IsNullOrWhiteSpace(Content) ? Summary : Content;
 
-    public Uri? ContentBaseUri =>
-        Uri.TryCreate(Link, UriKind.Absolute, out var uri) &&
-        (uri.Scheme == Uri.UriSchemeHttps || uri.Scheme == Uri.UriSchemeHttp)
-            ? uri
-            : null;
+    public Uri? ContentBaseUri => HttpUri.TryCreate(Link);
 
-    public string ListPreview
-        => ArticleContentParser.CreatePreviewText(
-            Summary,
-            Content,
-            ContentBaseUri,
-            MaximumListPreviewLength);
+    public string ListPreview => _listPreview ??= ArticleContentParser.CreatePreviewText(
+        Summary,
+        Content,
+        MaximumListPreviewLength);
 
     public string UnreadGlyph => IsRead ? string.Empty : "●";
 
@@ -71,5 +66,4 @@ public sealed partial class Article : ObservableObject
         OnPropertyChanged(nameof(PublishedDisplay));
         OnPropertyChanged(nameof(Byline));
     }
-
 }

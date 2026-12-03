@@ -134,9 +134,6 @@
   <data name="InvalidFeedFormat" xml:space="preserve"><value>此網址不是有效的 RSS 或 Atom 訂閱。</value></data>
   <data name="MissingRssChannel" xml:space="preserve"><value>RSS 訂閱缺少 channel 元素。</value></data>
   <data name="UntitledArticle" xml:space="preserve"><value>無標題文章</value></data>
-  <data name="NotificationNewArticleOne" xml:space="preserve"><value>發現 {0} 篇新文章</value></data>
-  <data name="NotificationNewArticleOther" xml:space="preserve"><value>發現 {0} 篇新文章</value></data>
-  <data name="NotificationOpenFluxReader" xml:space="preserve"><value>開啟 FluxReader 查看</value></data>
   <data name="SubscriptionManagement" xml:space="preserve"><value>訂閱管理</value></data>
   <data name="SubscriptionManagementDescription" xml:space="preserve"><value>使用 OPML 檔案從其他閱讀器匯入訂閱，或匯出目前的訂閱與群組。</value></data>
   <data name="ImportSubscriptions" xml:space="preserve"><value>匯入 OPML</value></data>

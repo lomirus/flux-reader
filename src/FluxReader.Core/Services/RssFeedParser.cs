@@ -75,7 +75,7 @@ public sealed class RssFeedParser
         var title = CleanTitle(Value(channel, "title"), sourceUri.Host);
         var siteUri = ParseUri(Value(channel, "link"), sourceUri);
         var iconUri = RssIcon(root, channel, sourceUri);
-        var description = HtmlTextConverter.ToPlainText(Value(channel, "description"), 4_000);
+        var description = ArticleContentParser.ToPlainText(Value(channel, "description"), 4_000, includeImageAlternativeText: false);
         var itemParent = isRdf ? root : channel;
         var itemElements = itemParent.Elements().Where(element =>
             element.Name.LocalName.Equals("item", StringComparison.OrdinalIgnoreCase));
@@ -96,7 +96,7 @@ public sealed class RssFeedParser
         var publishedAt = ParseDate(FirstValue(item, "pubDate", "date", "published", "updated"));
         var summaryMarkup = FirstMarkupValue(item, "description", "summary");
         var contentMarkup = FirstMarkupValue(item, "encoded", "content");
-        var summary = HtmlTextConverter.ToPlainText(summaryMarkup, 2_000);
+        var summary = ArticleContentParser.ToPlainText(summaryMarkup, 2_000, includeImageAlternativeText: false);
         var content = ArticleContentParser.PrepareHtml(
             string.IsNullOrWhiteSpace(contentMarkup) ? summaryMarkup : contentMarkup,
             link ?? sourceUri);
@@ -106,7 +106,7 @@ public sealed class RssFeedParser
             BuildExternalId(externalId, link, title, publishedAt),
             title,
             link,
-            HtmlTextConverter.ToPlainText(author, 300),
+            ArticleContentParser.ToPlainText(author, 300, includeImageAlternativeText: false),
             publishedAt,
             summary,
             content);
@@ -117,7 +117,7 @@ public sealed class RssFeedParser
         var title = CleanTitle(Value(root, "title"), sourceUri.Host);
         var siteUri = AtomLink(root, sourceUri);
         var iconUri = ParseUri(FirstValue(root, "icon", "logo"), sourceUri);
-        var description = HtmlTextConverter.ToPlainText(FirstValue(root, "subtitle", "tagline"), 4_000);
+        var description = ArticleContentParser.ToPlainText(FirstValue(root, "subtitle", "tagline"), 4_000, includeImageAlternativeText: false);
         var entries = root.Elements().Where(element =>
             element.Name.LocalName.Equals("entry", StringComparison.OrdinalIgnoreCase));
 
@@ -163,7 +163,7 @@ public sealed class RssFeedParser
         var publishedAt = ParseDate(FirstValue(entry, "published", "updated", "issued", "modified"));
         var summaryMarkup = MarkupValue(entry, "summary");
         var contentMarkup = MarkupValue(entry, "content");
-        var summary = HtmlTextConverter.ToPlainText(summaryMarkup, 2_000);
+        var summary = ArticleContentParser.ToPlainText(summaryMarkup, 2_000, includeImageAlternativeText: false);
         var content = ArticleContentParser.PrepareHtml(
             string.IsNullOrWhiteSpace(contentMarkup) ? summaryMarkup : contentMarkup,
             link ?? sourceUri);
@@ -172,7 +172,7 @@ public sealed class RssFeedParser
             BuildExternalId(Value(entry, "id"), link, title, publishedAt),
             title,
             link,
-            HtmlTextConverter.ToPlainText(author, 300),
+            ArticleContentParser.ToPlainText(author, 300, includeImageAlternativeText: false),
             publishedAt,
             summary,
             content);
@@ -223,17 +223,8 @@ public sealed class RssFeedParser
         return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(fallback)));
     }
 
-    private static Uri? ParseUri(string? value, Uri sourceUri)
-    {
-        if (string.IsNullOrWhiteSpace(value) ||
-            !Uri.TryCreate(sourceUri, value.Trim(), out var uri) ||
-            (uri.Scheme != Uri.UriSchemeHttps && uri.Scheme != Uri.UriSchemeHttp))
-        {
-            return null;
-        }
-
-        return uri;
-    }
+    private static Uri? ParseUri(string? value, Uri sourceUri) =>
+        HttpUri.TryCreate(value, sourceUri);
 
     private static DateTimeOffset? ParseDate(string? value)
     {
@@ -307,7 +298,7 @@ public sealed class RssFeedParser
 
     private static string CleanTitle(string? title, string fallback)
     {
-        var result = HtmlTextConverter.ToPlainText(title, 500);
+        var result = ArticleContentParser.ToPlainText(title, 500, includeImageAlternativeText: false);
         return string.IsNullOrWhiteSpace(result) ? fallback : result;
     }
 

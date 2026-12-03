@@ -118,7 +118,7 @@ public static class OpmlSubscriptionSerializer
         var feedAddress = GetAttribute(outline, "xmlUrl");
         if (feedAddress is not null)
         {
-            if (!TryCreateHttpUri(feedAddress, out var feedUri) ||
+            if (!HttpUri.TryCreate(feedAddress, out var feedUri) ||
                 !seenFeedUris.Add(feedUri.AbsoluteUri))
             {
                 skippedOutlineCount++;
@@ -129,7 +129,7 @@ public static class OpmlSubscriptionSerializer
                         GetAttribute(outline, "text") ??
                         feedUri.Host;
             var siteAddress = GetAttribute(outline, "htmlUrl");
-            TryCreateHttpUri(siteAddress, out var siteUri);
+            HttpUri.TryCreate(siteAddress, out var siteUri);
             subscriptions.Add(new SubscriptionOutline(
                 title,
                 feedUri,
@@ -195,17 +195,4 @@ public static class OpmlSubscriptionSerializer
 
     private static bool IsOutline(XElement element) =>
         element.Name.LocalName.Equals("outline", StringComparison.OrdinalIgnoreCase);
-
-    private static bool TryCreateHttpUri(string? value, out Uri uri)
-    {
-        if (Uri.TryCreate(value, UriKind.Absolute, out var candidate) &&
-            (candidate.Scheme == Uri.UriSchemeHttps || candidate.Scheme == Uri.UriSchemeHttp))
-        {
-            uri = candidate;
-            return true;
-        }
-
-        uri = null!;
-        return false;
-    }
 }

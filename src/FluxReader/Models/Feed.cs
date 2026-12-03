@@ -12,7 +12,6 @@ public sealed partial class Feed : ObservableObject
     public long? GroupId { get; init; }
 
     [ObservableProperty]
-    [NotifyPropertyChangedFor(nameof(UnreadDisplay))]
     public partial string Title { get; set; } = string.Empty;
 
     [ObservableProperty]

@@ -2,19 +2,8 @@ namespace FluxReader.Core.Services;
 
 public static class ArticleLinkResolver
 {
-    public static bool TryGetOpenableLink(string? value, out Uri uri)
-    {
-        uri = null!;
-        if (string.IsNullOrWhiteSpace(value) ||
-            !Uri.TryCreate(value.Trim(), UriKind.Absolute, out var resolvedUri) ||
-            (resolvedUri.Scheme != Uri.UriSchemeHttp && resolvedUri.Scheme != Uri.UriSchemeHttps))
-        {
-            return false;
-        }
-
-        uri = resolvedUri;
-        return true;
-    }
+    public static bool TryGetOpenableLink(string? value, out Uri uri) =>
+        HttpUri.TryCreate(value, out uri);
 
     public static IReadOnlyList<Uri> GetOpenableLinks(IEnumerable<string?> links)
     {

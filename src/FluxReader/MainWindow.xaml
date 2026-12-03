@@ -58,11 +58,8 @@
                             <Image
                                 Width="16"
                                 Height="16"
-                                ImageFailed="FeedIcon_ImageFailed"
-                                ImageOpened="FeedIcon_ImageOpened"
                                 Source="{x:Bind IconSource, Mode=OneWay}"
-                                Stretch="Uniform"
-                                Tag="{x:Bind}" />
+                                Stretch="Uniform" />
                         </Border>
                     </Grid>
                     <TextBlock
@@ -385,11 +382,8 @@
                                 <Image
                                     Width="24"
                                     Height="24"
-                                    ImageFailed="FeedIcon_ImageFailed"
-                                    ImageOpened="FeedIcon_ImageOpened"
                                     Source="{Binding SelectedNavigationItem.IconSource, FallbackValue={x:Null}, TargetNullValue={x:Null}}"
-                                    Stretch="Uniform"
-                                    Tag="{Binding SelectedNavigationItem}" />
+                                    Stretch="Uniform" />
                             </Border>
                         </Grid>
                         <TextBlock
@@ -496,11 +490,8 @@
                                             <Image
                                                 Width="14"
                                                 Height="14"
-                                                ImageFailed="FeedIcon_ImageFailed"
-                                                ImageOpened="FeedIcon_ImageOpened"
                                                 Source="{x:Bind FeedNavigationItem.IconSource, Mode=OneWay}"
-                                                Stretch="Uniform"
-                                                Tag="{x:Bind FeedNavigationItem}" />
+                                                Stretch="Uniform" />
                                         </Border>
                                     </Grid>
                                     <TextBlock
@@ -586,11 +577,8 @@
                                 <Image
                                     Width="40"
                                     Height="40"
-                                    ImageFailed="FeedIcon_ImageFailed"
-                                    ImageOpened="FeedIcon_ImageOpened"
                                     Source="{Binding SelectedArticleNavigationItem.IconSource, FallbackValue={x:Null}, TargetNullValue={x:Null}}"
-                                    Stretch="Uniform"
-                                    Tag="{Binding SelectedArticleNavigationItem}" />
+                                    Stretch="Uniform" />
                             </Border>
                         </Grid>
                         <TextBlock

@@ -134,9 +134,6 @@
   <data name="InvalidFeedFormat" xml:space="preserve"><value>Cette adresse ne correspond pas à un flux RSS ou Atom valide.</value></data>
   <data name="MissingRssChannel" xml:space="preserve"><value>L’élément channel est absent du flux RSS.</value></data>
   <data name="UntitledArticle" xml:space="preserve"><value>Article sans titre</value></data>
-  <data name="NotificationNewArticleOne" xml:space="preserve"><value>{0} nouvel article trouvé</value></data>
-  <data name="NotificationNewArticleOther" xml:space="preserve"><value>{0} nouveaux articles trouvés</value></data>
-  <data name="NotificationOpenFluxReader" xml:space="preserve"><value>Ouvrez FluxReader pour le consulter</value></data>
   <data name="SubscriptionManagement" xml:space="preserve"><value>Gestion des abonnements</value></data>
   <data name="SubscriptionManagementDescription" xml:space="preserve"><value>Importez les abonnements d’un autre lecteur avec un fichier OPML, ou exportez vos flux et groupes actuels.</value></data>
   <data name="ImportSubscriptions" xml:space="preserve"><value>Importer OPML</value></data>

@@ -134,9 +134,6 @@
   <data name="InvalidFeedFormat" xml:space="preserve"><value>このアドレスは有効な RSS または Atom フィードではありません。</value></data>
   <data name="MissingRssChannel" xml:space="preserve"><value>RSS フィードに channel 要素がありません。</value></data>
   <data name="UntitledArticle" xml:space="preserve"><value>無題の記事</value></data>
-  <data name="NotificationNewArticleOne" xml:space="preserve"><value>新しい記事が {0} 件見つかりました</value></data>
-  <data name="NotificationNewArticleOther" xml:space="preserve"><value>新しい記事が {0} 件見つかりました</value></data>
-  <data name="NotificationOpenFluxReader" xml:space="preserve"><value>FluxReader を開いて確認してください</value></data>
   <data name="SubscriptionManagement" xml:space="preserve"><value>購読の管理</value></data>
   <data name="SubscriptionManagementDescription" xml:space="preserve"><value>OPML ファイルを使って他のリーダーから購読をインポートするか、現在のフィードとグループをエクスポートします。</value></data>
   <data name="ImportSubscriptions" xml:space="preserve"><value>OPML をインポート</value></data>

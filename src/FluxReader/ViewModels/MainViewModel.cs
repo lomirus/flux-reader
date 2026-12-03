@@ -7,7 +7,6 @@ using FluxReader.Core.Services;
 using FluxReader.Data;
 using FluxReader.Models;
 using FluxReader.Services;
-using DispatcherQueue = Microsoft.UI.Dispatching.DispatcherQueue;
 using Windows.System;
 
 namespace FluxReader.ViewModels;
@@ -22,7 +21,6 @@ public sealed partial class MainViewModel : ObservableObject
     private readonly HashSet<long> _selectedFeedIds = [];
     private long _articleLoadVersion;
     private long _navigationSelectionVersion;
-    private DispatcherQueue? _dispatcherQueue;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(ArticleListTitle))]
@@ -68,7 +66,6 @@ public sealed partial class MainViewModel : ObservableObject
         _refreshService = refreshService;
         _notifications = notifications;
         _localization = localization;
-        _dispatcherQueue = DispatcherQueue.GetForCurrentThread();
         ApplyLocalization();
     }
 
@@ -181,8 +178,7 @@ public sealed partial class MainViewModel : ObservableObject
             return;
         }
 
-        if (!Uri.TryCreate(input.Trim(), UriKind.Absolute, out var uri) ||
-            (uri.Scheme != Uri.UriSchemeHttps && uri.Scheme != Uri.UriSchemeHttp))
+        if (!HttpUri.TryCreate(input, out var uri))
         {
             ShowStatus(
                 _localization.GetString("InvalidFeedAddress"),
@@ -235,7 +231,7 @@ public sealed partial class MainViewModel : ObservableObject
             .Select(feed => new SubscriptionOutline(
                 feed.Title,
                 new Uri(feed.Url),
-                TryCreateHttpUri(feed.SiteUrl),
+                HttpUri.TryCreate(feed.SiteUrl),
                 feed.GroupId is { } groupId && groupNames.TryGetValue(groupId, out var groupName)
                     ? groupName
                     : null))
@@ -364,9 +360,6 @@ public sealed partial class MainViewModel : ObservableObject
             IsBusy = false;
         }
     }
-
-    public Task SelectFeedAsync(Feed feed, CancellationToken cancellationToken = default) =>
-        SelectFeedsAsync([feed.Id], cancellationToken);
 
     public async Task SelectFeedsAsync(
         IReadOnlyCollection<long> feedIds,
@@ -541,11 +534,7 @@ public sealed partial class MainViewModel : ObservableObject
             });
         try
         {
-            var outcomes = await TaskConcurrency.WhenAllAsync(
-                feeds,
-                RefreshConcurrencyLimit,
-                (feed, token) => RefreshFeedCoreAndApplyAsync(feed, notify: true, token),
-                cancellationToken);
+            var outcomes = await ExecuteFeedRefreshBatchAsync(feeds, notify: true, cancellationToken);
             var newArticleCount = outcomes
                 .Where(outcome => outcome.Result is not null)
                 .Sum(outcome => outcome.Result!.NewArticles.Count);
@@ -556,15 +545,6 @@ public sealed partial class MainViewModel : ObservableObject
                     GetRefreshErrorMessage(outcome.Error!)))
                 .OrderBy(failure => failure.Title, StringComparer.CurrentCultureIgnoreCase)
                 .ToArray();
-            UpdateFeedRefreshErrors(outcomes);
-            var selectedFeedIds = _selectedFeedIds.ToArray();
-            var selectedGroupId = SelectedGroup?.Id;
-            await ReloadFeedsAsync(
-                selectedFeedIds,
-                selectedGroupId,
-                cancellationToken,
-                preserveNavigationItems: true);
-            await ReloadArticlesAsync(cancellationToken, preserveSelectedArticle: true);
 
             if (feeds.Count == 1 && failures.Length == 1)
             {
@@ -852,6 +832,7 @@ public sealed partial class MainViewModel : ObservableObject
             if (FeedNavigationRows[index].Feed is { } feed &&
                 deletedFeedIds.Contains(feed.Id))
             {
+                FeedNavigationRows[index].Detach();
                 FeedNavigationRows.RemoveAt(index);
             }
         }
@@ -924,8 +905,7 @@ public sealed partial class MainViewModel : ObservableObject
             return;
         }
 
-        if (!Uri.TryCreate(address.Trim(), UriKind.Absolute, out var uri) ||
-            (uri.Scheme != Uri.UriSchemeHttps && uri.Scheme != Uri.UriSchemeHttp))
+        if (!HttpUri.TryCreate(address, out var uri))
         {
             ShowStatus(
                 _localization.GetString("InvalidFeedAddress"),
@@ -1262,10 +1242,7 @@ public sealed partial class MainViewModel : ObservableObject
             searchQuery,
             cancellationToken);
         if (loadVersion != Volatile.Read(ref _articleLoadVersion) ||
-            selectionVersion != Volatile.Read(ref _navigationSelectionVersion) ||
-            groupId != SelectedGroup?.Id ||
-            filter != CurrentFilter ||
-            !string.Equals(searchQuery, ArticleSearchQuery, StringComparison.Ordinal))
+            selectionVersion != Volatile.Read(ref _navigationSelectionVersion))
         {
             return;
         }
@@ -1492,6 +1469,14 @@ public sealed partial class MainViewModel : ObservableObject
             _localization.GetString("RenameGroup"),
             _localization.GetString("RemoveGroup"),
             _localization.GetString("FeedRefreshFailed"));
+        foreach (var row in FeedNavigationRows)
+        {
+            if (!row.IsChild)
+            {
+                row.Detach();
+            }
+        }
+
         FeedNavigationRows.Clear();
 
         var ungroupedItems = Feeds
@@ -1609,32 +1594,7 @@ public sealed partial class MainViewModel : ObservableObject
             var importedFeeds = Feeds
                 .Where(feed => importedFeedIds.Contains(feed.Id))
                 .ToArray();
-            var outcomes = await TaskConcurrency.WhenAllAsync(
-                importedFeeds,
-                RefreshConcurrencyLimit,
-                (feed, token) => RefreshFeedCoreAndApplyAsync(feed, notify: false, token),
-                cancellationToken);
-            if (cancellationToken.IsCancellationRequested)
-            {
-                DiagnosticLog.Information(
-                    "opml.background_refresh_cancelled",
-                    new
-                    {
-                        importedFeedCount = feedIds.Count,
-                        elapsedMilliseconds = Stopwatch.GetElapsedTime(startedAt).TotalMilliseconds
-                    });
-                return;
-            }
-
-            UpdateFeedRefreshErrors(outcomes);
-            var selectedFeedIds = _selectedFeedIds.ToArray();
-            var selectedGroupId = SelectedGroup?.Id;
-            await ReloadFeedsAsync(
-                selectedFeedIds,
-                selectedGroupId,
-                cancellationToken,
-                preserveNavigationItems: true);
-            await ReloadArticlesAsync(cancellationToken, preserveSelectedArticle: true);
+            var outcomes = await ExecuteFeedRefreshBatchAsync(importedFeeds, notify: false, cancellationToken);
             DiagnosticLog.MemorySnapshot(
                 "opml.background_refresh_completed",
                 new
@@ -1701,11 +1661,26 @@ public sealed partial class MainViewModel : ObservableObject
         return group.Id;
     }
 
-    private static Uri? TryCreateHttpUri(string value) =>
-        Uri.TryCreate(value, UriKind.Absolute, out var uri) &&
-        (uri.Scheme == Uri.UriSchemeHttps || uri.Scheme == Uri.UriSchemeHttp)
-            ? uri
-            : null;
+    private async Task<FeedRefreshOutcome[]> ExecuteFeedRefreshBatchAsync(
+        IReadOnlyCollection<Feed> feeds,
+        bool notify,
+        CancellationToken cancellationToken)
+    {
+        var outcomes = await TaskConcurrency.WhenAllAsync(
+            feeds,
+            RefreshConcurrencyLimit,
+            (feed, token) => RefreshFeedCoreAndApplyAsync(feed, notify, token),
+            cancellationToken);
+        var selectedFeedIds = _selectedFeedIds.ToArray();
+        var selectedGroupId = SelectedGroup?.Id;
+        await ReloadFeedsAsync(
+            selectedFeedIds,
+            selectedGroupId,
+            cancellationToken,
+            preserveNavigationItems: true);
+        await ReloadArticlesAsync(cancellationToken, preserveSelectedArticle: true);
+        return outcomes;
+    }
 
     private async Task<FeedRefreshOutcome> RefreshFeedCoreAndApplyAsync(
         Feed feed,
@@ -1715,18 +1690,15 @@ public sealed partial class MainViewModel : ObservableObject
         var outcome = await RefreshFeedCoreAsync(feed, cancellationToken);
         try
         {
-            await RunOnUiAsync(async () =>
+            UpdateFeedRefreshError(outcome);
+            ApplyCompletedFeedToUi(outcome);
+            if (notify && outcome.Result is { } result)
             {
-                UpdateFeedRefreshError(outcome);
-                ApplyCompletedFeedToUi(outcome);
-                if (notify && outcome.Result is { } result)
-                {
-                    await _notifications.ShowNewArticlesAsync(
-                        result.NewArticles,
-                        result.FeedIconUrl,
-                        cancellationToken);
-                }
-            });
+                _notifications.ShowNewArticles(
+                    result.NewArticles,
+                    result.FeedIconUrl,
+                    cancellationToken);
+            }
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -1740,41 +1712,11 @@ public sealed partial class MainViewModel : ObservableObject
                 new
                 {
                     feedId = feed.Id,
-                    feedHost = TryCreateHttpUri(feed.Url)?.Host
+                    feedHost = HttpUri.TryCreate(feed.Url)?.Host
                 });
         }
 
         return outcome;
-    }
-
-    private Task RunOnUiAsync(Func<Task> action)
-    {
-        ArgumentNullException.ThrowIfNull(action);
-
-        var dispatcher = _dispatcherQueue ?? DispatcherQueue.GetForCurrentThread();
-        if (dispatcher is null || dispatcher.HasThreadAccess)
-        {
-            return action();
-        }
-
-        var completion = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
-        if (!dispatcher.TryEnqueue(async () =>
-        {
-            try
-            {
-                await action();
-                completion.TrySetResult();
-            }
-            catch (Exception exception)
-            {
-                completion.TrySetException(exception);
-            }
-        }))
-        {
-            completion.TrySetException(new InvalidOperationException("Unable to enqueue UI work."));
-        }
-
-        return completion.Task;
     }
 
     private async Task<FeedRefreshOutcome> RefreshFeedCoreAsync(
@@ -1798,17 +1740,9 @@ public sealed partial class MainViewModel : ObservableObject
                 new
                 {
                     feedId = feed.Id,
-                    feedHost = TryCreateHttpUri(feed.Url)?.Host
+                    feedHost = HttpUri.TryCreate(feed.Url)?.Host
                 });
             return new FeedRefreshOutcome(feed, null, exception);
-        }
-    }
-
-    private void UpdateFeedRefreshErrors(IEnumerable<FeedRefreshOutcome> outcomes)
-    {
-        foreach (var outcome in outcomes)
-        {
-            UpdateFeedRefreshError(outcome);
         }
     }
 

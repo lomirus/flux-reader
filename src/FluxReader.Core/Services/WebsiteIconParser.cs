@@ -1,55 +1,40 @@
-using System.Net;
-using System.Text.RegularExpressions;
+using AngleSharp.Html.Parser;
 
 namespace FluxReader.Core.Services;
 
 public static class WebsiteIconParser
 {
-    private static readonly Regex LinkPattern = new(
-        "<link\\b[^>]*>",
-        RegexOptions.IgnoreCase | RegexOptions.CultureInvariant | RegexOptions.NonBacktracking,
-        TimeSpan.FromSeconds(1));
-
-    private static readonly Regex AttributePattern = new(
-        """(?<name>[^\s=/>]+)(?:\s*=\s*(?:"(?<double>[^"]*)"|'(?<single>[^']*)'|(?<bare>[^\s"'=<>`]+)))?""",
-        RegexOptions.CultureInvariant | RegexOptions.NonBacktracking,
-        TimeSpan.FromSeconds(1));
-
-    public static Uri? FindIconUri(string html, Uri pageUri)
-        => FindIconUris(html, pageUri).FirstOrDefault();
-
     public static IReadOnlyList<Uri> FindIconUris(string html, Uri pageUri)
     {
         ArgumentNullException.ThrowIfNull(html);
         ArgumentNullException.ThrowIfNull(pageUri);
 
+        var document = new HtmlParser().ParseDocument(html);
+        var baseUri = HttpUri.TryCreate(document.Head?.QuerySelector("base[href]")?.GetAttribute("href"), pageUri)
+            ?? pageUri;
         var candidates = new List<IconCandidate>();
         var order = 0;
-        foreach (Match linkMatch in LinkPattern.Matches(html))
+
+        foreach (var link in document.QuerySelectorAll("link[rel][href]"))
         {
-            var attributes = ParseAttributes(linkMatch.Value);
-            if (!attributes.TryGetValue("rel", out var relation) ||
-                !attributes.TryGetValue("href", out var href) ||
-                string.IsNullOrWhiteSpace(href))
+            var relation = link.GetAttribute("rel");
+            var href = link.GetAttribute("href");
+            if (string.IsNullOrWhiteSpace(relation) || string.IsNullOrWhiteSpace(href))
             {
                 continue;
             }
 
             var priority = GetRelationPriority(relation);
-            if (priority is null)
+            if (priority is null || !HttpUri.TryCreate(href, baseUri, out var iconUri))
             {
                 continue;
             }
 
-            href = WebUtility.HtmlDecode(href).Trim();
-            if (!Uri.TryCreate(pageUri, href, out var iconUri) ||
-                (iconUri.Scheme != Uri.UriSchemeHttps && iconUri.Scheme != Uri.UriSchemeHttp))
-            {
-                continue;
-            }
-
-            attributes.TryGetValue("sizes", out var sizes);
-            candidates.Add(new IconCandidate(iconUri, priority.Value, GetSizeScore(sizes), order++));
+            candidates.Add(new IconCandidate(
+                iconUri,
+                priority.Value,
+                GetSizeScore(link.GetAttribute("sizes")),
+                order++));
         }
 
         return candidates
@@ -59,23 +44,6 @@ public static class WebsiteIconParser
             .Select(candidate => candidate.Uri)
             .Distinct()
             .ToArray();
-    }
-
-    private static Dictionary<string, string> ParseAttributes(string tag)
-    {
-        var attributes = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
-        foreach (Match match in AttributePattern.Matches(tag[5..^1]))
-        {
-            var name = match.Groups["name"].Value;
-            var value = match.Groups["double"].Success
-                ? match.Groups["double"].Value
-                : match.Groups["single"].Success
-                    ? match.Groups["single"].Value
-                    : match.Groups["bare"].Value;
-            attributes.TryAdd(name, value);
-        }
-
-        return attributes;
     }
 
     private static int? GetRelationPriority(string relation)

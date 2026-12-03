@@ -93,11 +93,7 @@ public sealed partial class SettingsPage : Page
         _requestTimeoutSeconds = requestTimeoutSeconds;
         RequestTimeoutNumberBox.Value = requestTimeoutSeconds;
         ExternalStylesheetsToggleSwitch.IsOn = loadExternalArticleStylesheets;
-        _customProxyAddress = ConfigurableWebProxy.TryNormalizeAddress(
-            customProxyAddress,
-            out var normalizedAddress)
-                ? normalizedAddress
-                : string.Empty;
+        _customProxyAddress = customProxyAddress;
         CustomProxyAddressTextBox.Text = _customProxyAddress;
         ProxyModeSelector.SelectedIndex = proxyMode switch
         {
@@ -148,7 +144,7 @@ public sealed partial class SettingsPage : Page
         SystemThemeItem.Content = localization.GetString("ThemeSystem");
         LightThemeItem.Content = localization.GetString("ThemeLight");
         DarkThemeItem.Content = localization.GetString("ThemeDark");
-        RefreshThemeSelectionBox();
+        RefreshComboBoxSelection(ThemeSelector);
         ExternalStylesheetsTitleText.Text = localization.GetString("LoadExternalStylesheets");
         ExternalStylesheetsDescriptionText.Text = localization.GetString("LoadExternalStylesheetsDescription");
         AutomationProperties.SetName(
@@ -161,7 +157,7 @@ public sealed partial class SettingsPage : Page
         DisabledProxyItem.Content = localization.GetString("ProxyDisabled");
         SystemProxyItem.Content = localization.GetString("ProxySystem");
         CustomProxyItem.Content = localization.GetString("ProxyCustom");
-        RefreshProxySelectionBox();
+        RefreshComboBoxSelection(ProxyModeSelector);
         CustomProxyAddressTitleText.Text = localization.GetString("CustomProxyAddress");
         CustomProxyAddressTextBox.PlaceholderText = localization.GetString("CustomProxyAddressPlaceholder");
         InvalidProxyAddressText.Text = localization.GetString("InvalidProxyAddress");
@@ -227,9 +223,9 @@ public sealed partial class SettingsPage : Page
         SubscriptionStatusBar.IsOpen = true;
     }
 
-    private void RefreshThemeSelectionBox()
+    private void RefreshComboBoxSelection(ComboBox selector)
     {
-        var selectedIndex = ThemeSelector.SelectedIndex;
+        var selectedIndex = selector.SelectedIndex;
         if (selectedIndex < 0)
         {
             return;
@@ -240,30 +236,8 @@ public sealed partial class SettingsPage : Page
 
         try
         {
-            ThemeSelector.SelectedIndex = -1;
-            ThemeSelector.SelectedIndex = selectedIndex;
-        }
-        finally
-        {
-            _initialized = wasInitialized;
-        }
-    }
-
-    private void RefreshProxySelectionBox()
-    {
-        var selectedIndex = ProxyModeSelector.SelectedIndex;
-        if (selectedIndex < 0)
-        {
-            return;
-        }
-
-        var wasInitialized = _initialized;
-        _initialized = false;
-
-        try
-        {
-            ProxyModeSelector.SelectedIndex = -1;
-            ProxyModeSelector.SelectedIndex = selectedIndex;
+            selector.SelectedIndex = -1;
+            selector.SelectedIndex = selectedIndex;
         }
         finally
         {
@@ -401,89 +375,73 @@ public sealed partial class SettingsPage : Page
 
     private void RefreshIntervalNumberBox_ValueChanged(
         NumberBox sender,
-        NumberBoxValueChangedEventArgs args)
-    {
-        if (!_initialized)
-        {
-            return;
-        }
-
-        if (!TryGetInteger(args.NewValue, minimum: 1, out var refreshIntervalMinutes))
-        {
-            _initialized = false;
-            sender.Value = _refreshIntervalMinutes;
-            _initialized = true;
-            return;
-        }
-
-        if (refreshIntervalMinutes == _refreshIntervalMinutes)
-        {
-            return;
-        }
-
-        _refreshIntervalMinutes = refreshIntervalMinutes;
-        RefreshIntervalChanged?.Invoke(this, EventArgs.Empty);
-    }
+        NumberBoxValueChangedEventArgs args) =>
+        UpdateIntegerSetting(
+            sender,
+            args.NewValue,
+            minimum: 1,
+            maximum: int.MaxValue,
+            ref _refreshIntervalMinutes,
+            RefreshIntervalChanged);
 
     private void RefreshConcurrencyLimitNumberBox_ValueChanged(
         NumberBox sender,
-        NumberBoxValueChangedEventArgs args)
-    {
-        if (!_initialized)
-        {
-            return;
-        }
-
-        if (!TryGetInteger(args.NewValue, minimum: 0, out var refreshConcurrencyLimit))
-        {
-            _initialized = false;
-            sender.Value = _refreshConcurrencyLimit;
-            _initialized = true;
-            return;
-        }
-
-        if (refreshConcurrencyLimit == _refreshConcurrencyLimit)
-        {
-            return;
-        }
-
-        _refreshConcurrencyLimit = refreshConcurrencyLimit;
-        RefreshConcurrencyLimitChanged?.Invoke(this, EventArgs.Empty);
-    }
+        NumberBoxValueChangedEventArgs args) =>
+        UpdateIntegerSetting(
+            sender,
+            args.NewValue,
+            minimum: 0,
+            maximum: int.MaxValue,
+            ref _refreshConcurrencyLimit,
+            RefreshConcurrencyLimitChanged);
 
     private void RequestTimeoutNumberBox_ValueChanged(
         NumberBox sender,
-        NumberBoxValueChangedEventArgs args)
+        NumberBoxValueChangedEventArgs args) =>
+        UpdateIntegerSetting(
+            sender,
+            args.NewValue,
+            minimum: 0,
+            maximum: RequestTimeoutHandler.MaximumTimeoutSeconds,
+            ref _requestTimeoutSeconds,
+            RequestTimeoutChanged);
+
+    private void UpdateIntegerSetting(
+        NumberBox sender,
+        double newValue,
+        int minimum,
+        int maximum,
+        ref int currentValue,
+        EventHandler? changed)
     {
         if (!_initialized)
         {
             return;
         }
 
-        if (!TryGetInteger(args.NewValue, minimum: 0, out var requestTimeoutSeconds) ||
-            requestTimeoutSeconds > RequestTimeoutHandler.MaximumTimeoutSeconds)
+        if (!TryGetInteger(newValue, minimum, maximum, out var parsedValue))
         {
             _initialized = false;
-            sender.Value = _requestTimeoutSeconds;
+            sender.Value = currentValue;
             _initialized = true;
             return;
         }
 
-        if (requestTimeoutSeconds == _requestTimeoutSeconds)
+        if (parsedValue == currentValue)
         {
             return;
         }
 
-        _requestTimeoutSeconds = requestTimeoutSeconds;
-        RequestTimeoutChanged?.Invoke(this, EventArgs.Empty);
+        currentValue = parsedValue;
+        changed?.Invoke(this, EventArgs.Empty);
     }
 
-    private static bool TryGetInteger(double value, int minimum, out int result)
+    private static bool TryGetInteger(double value, int minimum, int maximum, out int result)
     {
         result = 0;
         if (!double.IsFinite(value) ||
             value < minimum ||
-            value > int.MaxValue ||
+            value > maximum ||
             value != Math.Truncate(value))
         {
             return false;

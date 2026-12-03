@@ -134,9 +134,6 @@
   <data name="InvalidFeedFormat" xml:space="preserve"><value>Этот адрес не является допустимой RSS- или Atom-лентой.</value></data>
   <data name="MissingRssChannel" xml:space="preserve"><value>В RSS-ленте отсутствует элемент channel.</value></data>
   <data name="UntitledArticle" xml:space="preserve"><value>Статья без названия</value></data>
-  <data name="NotificationNewArticleOne" xml:space="preserve"><value>Найдена {0} новая статья</value></data>
-  <data name="NotificationNewArticleOther" xml:space="preserve"><value>Новые статьи: {0}</value></data>
-  <data name="NotificationOpenFluxReader" xml:space="preserve"><value>Откройте FluxReader, чтобы посмотреть подробности</value></data>
   <data name="SubscriptionManagement" xml:space="preserve"><value>Управление подписками</value></data>
   <data name="SubscriptionManagementDescription" xml:space="preserve"><value>Импортируйте подписки из другой программы с помощью файла OPML или экспортируйте текущие ленты и группы.</value></data>
   <data name="ImportSubscriptions" xml:space="preserve"><value>Импорт OPML</value></data>

@@ -14,7 +14,8 @@ public static class WebsiteStylesheetParser
         ArgumentNullException.ThrowIfNull(pageUri);
 
         var document = new HtmlParser().ParseDocument(html);
-        var baseUri = ResolveBaseUri(document.Head?.QuerySelector("base[href]")?.GetAttribute("href"), pageUri);
+        var baseUri = HttpUri.TryCreate(document.Head?.QuerySelector("base[href]")?.GetAttribute("href"), pageUri)
+            ?? pageUri;
         var stylesheets = new List<WebsiteStylesheetReference>();
 
         foreach (var link in document.QuerySelectorAll("link[rel][href]"))
@@ -36,9 +37,8 @@ public static class WebsiteStylesheetParser
                 continue;
             }
 
-            var href = link.GetAttribute("href")?.Trim();
-            if (!Uri.TryCreate(baseUri, href, out var stylesheetUri) ||
-                !IsSupportedUri(stylesheetUri))
+            var href = link.GetAttribute("href");
+            if (!HttpUri.TryCreate(href, baseUri, out var stylesheetUri))
             {
                 continue;
             }
@@ -54,13 +54,4 @@ public static class WebsiteStylesheetParser
 
         return stylesheets;
     }
-
-    private static Uri ResolveBaseUri(string? value, Uri pageUri) =>
-        Uri.TryCreate(pageUri, value?.Trim(), out var baseUri) && IsSupportedUri(baseUri)
-            ? baseUri
-            : pageUri;
-
-    private static bool IsSupportedUri(Uri uri) =>
-        uri.Scheme.Equals(Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase) ||
-        uri.Scheme.Equals(Uri.UriSchemeHttp, StringComparison.OrdinalIgnoreCase);
 }

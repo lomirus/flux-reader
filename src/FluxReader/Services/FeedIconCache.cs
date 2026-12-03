@@ -3,6 +3,7 @@ using System.Security.Cryptography;
 using System.Text;
 using System.Xml;
 using System.Xml.Linq;
+using FluxReader.Core.Services;
 using Windows.Graphics.Imaging;
 using Windows.Storage.Streams;
 
@@ -39,7 +40,7 @@ internal sealed class FeedIconCache
             return TryGetExistingFileUri(sourceUri);
         }
 
-        if (sourceUri.Scheme != Uri.UriSchemeHttps && sourceUri.Scheme != Uri.UriSchemeHttp)
+        if (!HttpUri.IsHttp(sourceUri))
         {
             return null;
         }
@@ -141,10 +142,8 @@ internal sealed class FeedIconCache
     private static Uri CreateFileUri(string path) => new(path, UriKind.Absolute);
 
     private static Uri? CreateOriginUri(Uri? value) =>
-        value is not null &&
-        value.IsAbsoluteUri &&
-        (value.Scheme == Uri.UriSchemeHttps || value.Scheme == Uri.UriSchemeHttp)
-            ? new Uri(value.GetLeftPart(UriPartial.Authority) + "/", UriKind.Absolute)
+        HttpUri.IsHttp(value)
+            ? new Uri(value!.GetLeftPart(UriPartial.Authority) + "/", UriKind.Absolute)
             : null;
 
     private static async Task<byte[]> ReadLimitedAsync(

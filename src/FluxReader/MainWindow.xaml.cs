@@ -30,8 +30,6 @@ namespace FluxReader;
 
 public sealed partial class MainWindow : Window
 {
-    private const double DefaultFeedPaneWidth = 248;
-    private const double DefaultArticleListPaneWidth = 420;
     private const double MinimumFeedPaneWidth = 180;
     private const double MaximumFeedPaneWidth = 480;
     private const double MinimumArticleListPaneWidth = 300;
@@ -41,7 +39,6 @@ public sealed partial class MainWindow : Window
     // Served in memory, never over the network. A stable origin lets Chromium
     // reuse its image cache; HTTP also preserves articles with HTTP resources.
     private const string ArticleDocumentOrigin = "http://article.fluxreader.invalid/";
-    private const int DefaultRefreshIntervalMinutes = 15;
     private const int OpenAllLinksConfirmationThreshold = 15;
     private static readonly string[] FeedSelectionIndicatorBrushResourceKeys =
     [
@@ -61,11 +58,7 @@ public sealed partial class MainWindow : Window
     private readonly SemaphoreSlim _feedGroupAnimationLock = new(1, 1);
     private readonly DispatcherTimer _refreshTimer = new()
     {
-        Interval = TimeSpan.FromMinutes(DefaultRefreshIntervalMinutes)
-    };
-    private readonly DispatcherTimer _diagnosticTimer = new()
-    {
-        Interval = TimeSpan.FromSeconds(30)
+        Interval = TimeSpan.FromMinutes(SettingsService.DefaultRefreshIntervalMinutes)
     };
     private readonly DispatcherTimer _statusNotificationTimer = new();
     private readonly Storyboard _refreshIconSpinStoryboard = new();
@@ -85,7 +78,6 @@ public sealed partial class MainWindow : Window
     private CancellationTokenSource? _articleSearchDebounce;
     private bool _isSynchronizingFeedListSelection;
     private bool _isOpeningNotificationArticle;
-    private bool _isOpeningCurrentListInBrowser;
     private AppSettings _settings = new();
     private long? _pendingNotificationArticleId;
     private bool _settingsLoaded;
@@ -141,7 +133,6 @@ public sealed partial class MainWindow : Window
         UpdateAllArticlesButtonState();
         RootGrid.Loaded += RootGrid_Loaded;
         _refreshTimer.Tick += RefreshTimer_Tick;
-        _diagnosticTimer.Tick += DiagnosticTimer_Tick;
         _statusNotificationTimer.Tick += StatusNotificationTimer_Tick;
         Closed += MainWindow_Closed;
     }
@@ -168,31 +159,6 @@ public sealed partial class MainWindow : Window
         if (File.Exists(iconPath))
         {
             AppWindow.SetIcon(iconPath);
-        }
-    }
-
-    private void FeedIcon_ImageOpened(object sender, RoutedEventArgs e)
-    {
-        SetFeedIconFallbackVisibility(sender, isImageLoaded: true);
-    }
-
-    private void FeedIcon_ImageFailed(object sender, ExceptionRoutedEventArgs e)
-    {
-        SetFeedIconFallbackVisibility(sender, isImageLoaded: false);
-    }
-
-    private static void SetFeedIconFallbackVisibility(object sender, bool isImageLoaded)
-    {
-        if (sender is not Image image)
-        {
-            return;
-        }
-
-        if (image.Tag is FeedNavigationItem item)
-        {
-            item.IconFallbackVisibility = isImageLoaded && item.IconSource is not null
-                ? Visibility.Collapsed
-                : Visibility.Visible;
         }
     }
 
@@ -269,10 +235,7 @@ public sealed partial class MainWindow : Window
                 new
                 {
                     articleId = article.Id,
-                    feedId = article.FeedId,
-                    appBaseDirectory = AppContext.BaseDirectory,
-                    webView2LoaderExists = File.Exists(
-                        Path.Combine(AppContext.BaseDirectory, "WebView2Loader.dll"))
+                    feedId = article.FeedId
                 });
             _pendingArticleNavigation = null;
             _articleDocument = null;
@@ -589,34 +552,9 @@ public sealed partial class MainWindow : Window
         RootGrid.Loaded -= RootGrid_Loaded;
         DiagnosticLog.Information("window.loading");
         _settings = await App.Current.Settings.LoadAsync(_lifetime.Token);
-        AppLanguage? languagePreference = _settings.Language is { } savedLanguage && Enum.IsDefined(savedLanguage)
-            ? savedLanguage
-            : null;
-        var proxyMode = Enum.IsDefined(_settings.ProxyMode)
-            ? _settings.ProxyMode
-            : ProxyMode.System;
-        var customProxyAddress = ConfigurableWebProxy.TryNormalizeAddress(
-            _settings.CustomProxyAddress,
-            out var normalizedProxyAddress)
-                ? normalizedProxyAddress
-                : string.Empty;
-        if (proxyMode == ProxyMode.Custom && string.IsNullOrEmpty(customProxyAddress))
-        {
-            proxyMode = ProxyMode.System;
-        }
-
-        _settings = _settings with
-        {
-            Language = languagePreference,
-            RefreshIntervalMinutes = NormalizeRefreshInterval(_settings.RefreshIntervalMinutes),
-            RefreshConcurrencyLimit = NormalizeRefreshConcurrencyLimit(_settings.RefreshConcurrencyLimit),
-            RequestTimeoutSeconds = NormalizeRequestTimeout(_settings.RequestTimeoutSeconds),
-            ProxyMode = proxyMode,
-            CustomProxyAddress = customProxyAddress
-        };
-        App.Current.Proxy.Configure(proxyMode, customProxyAddress);
+        App.Current.Proxy.Configure(_settings.ProxyMode, _settings.CustomProxyAddress);
         App.Current.Localization.SetLanguage(
-            App.Current.Localization.ResolveLanguage(languagePreference));
+            App.Current.Localization.ResolveLanguage(_settings.Language));
         ApplyLocalization();
         ViewModel.ApplyLocalization();
         ApplyTheme(_settings.Theme);
@@ -647,7 +585,6 @@ public sealed partial class MainWindow : Window
         }
 
         _refreshTimer.Start();
-        _diagnosticTimer.Start();
         DiagnosticLog.MemorySnapshot(
             "window.loaded",
             new
@@ -1453,7 +1390,6 @@ public sealed partial class MainWindow : Window
     {
         AllArticlesButton.IsChecked = true;
         await ViewModel.SelectAllArticlesAsync(_lifetime.Token);
-        UpdateAllArticlesButtonState();
         HideArticleReader();
     }
 
@@ -1470,7 +1406,7 @@ public sealed partial class MainWindow : Window
 
     private async void OpenCurrentListInBrowser_Click(object sender, RoutedEventArgs e)
     {
-        if (_isOpeningCurrentListInBrowser)
+        if (!OpenCurrentListInBrowserButton.IsEnabled)
         {
             return;
         }
@@ -1482,7 +1418,6 @@ public sealed partial class MainWindow : Window
             return;
         }
 
-        _isOpeningCurrentListInBrowser = true;
         OpenCurrentListInBrowserButton.IsEnabled = false;
         try
         {
@@ -1496,7 +1431,6 @@ public sealed partial class MainWindow : Window
         }
         finally
         {
-            _isOpeningCurrentListInBrowser = false;
             OpenCurrentListInBrowserButton.IsEnabled = true;
         }
     }
@@ -1562,11 +1496,7 @@ public sealed partial class MainWindow : Window
             typeof(SettingsPage),
             null,
             new EntranceNavigationTransitionInfo());
-        if (SettingsFrame.Content is not SettingsPage settingsPage)
-        {
-            ResetSettingsFrame();
-            return;
-        }
+        var settingsPage = (SettingsPage)SettingsFrame.Content;
 
         settingsPage.Initialize(
             _settings.Theme,
@@ -1577,7 +1507,7 @@ public sealed partial class MainWindow : Window
             _settings.LoadExternalArticleStylesheets,
             _settings.ProxyMode,
             _settings.CustomProxyAddress);
-        settingsPage.BackRequested += SettingsPage_BackRequested;
+        settingsPage.BackRequested += OverlayPage_BackRequested;
         settingsPage.ThemeChanged += SettingsPage_ThemeChanged;
         settingsPage.LanguageChanged += SettingsPage_LanguageChanged;
         settingsPage.RefreshIntervalChanged += SettingsPage_RefreshIntervalChanged;
@@ -1601,22 +1531,12 @@ public sealed partial class MainWindow : Window
             typeof(AboutPage),
             null,
             new EntranceNavigationTransitionInfo());
-        if (SettingsFrame.Content is not AboutPage aboutPage)
-        {
-            ResetSettingsFrame();
-            return;
-        }
-
-        aboutPage.BackRequested += AboutPage_BackRequested;
+        ((AboutPage)SettingsFrame.Content).BackRequested += OverlayPage_BackRequested;
     }
 
     private async void SettingsPage_ThemeChanged(object? sender, EventArgs e)
     {
-        if (sender is not SettingsPage settingsPage)
-        {
-            return;
-        }
-
+        var settingsPage = (SettingsPage)sender!;
         var theme = settingsPage.SelectedTheme;
         ApplyTheme(theme);
         _settings = _settings with { Theme = theme };
@@ -1625,11 +1545,7 @@ public sealed partial class MainWindow : Window
 
     private async void SettingsPage_LanguageChanged(object? sender, EventArgs e)
     {
-        if (sender is not SettingsPage settingsPage)
-        {
-            return;
-        }
-
+        var settingsPage = (SettingsPage)sender!;
         var language = settingsPage.SelectedLanguage;
         App.Current.Localization.SetLanguage(language);
         _settings = _settings with { Language = language };
@@ -1642,12 +1558,8 @@ public sealed partial class MainWindow : Window
 
     private async void SettingsPage_RefreshIntervalChanged(object? sender, EventArgs e)
     {
-        if (sender is not SettingsPage settingsPage)
-        {
-            return;
-        }
-
-        var refreshIntervalMinutes = NormalizeRefreshInterval(settingsPage.RefreshIntervalMinutes);
+        var settingsPage = (SettingsPage)sender!;
+        var refreshIntervalMinutes = settingsPage.RefreshIntervalMinutes;
         ApplyRefreshInterval(refreshIntervalMinutes);
         _settings = _settings with { RefreshIntervalMinutes = refreshIntervalMinutes };
         await SaveSettingsAsync();
@@ -1655,13 +1567,8 @@ public sealed partial class MainWindow : Window
 
     private async void SettingsPage_RefreshConcurrencyLimitChanged(object? sender, EventArgs e)
     {
-        if (sender is not SettingsPage settingsPage)
-        {
-            return;
-        }
-
-        var refreshConcurrencyLimit = NormalizeRefreshConcurrencyLimit(
-            settingsPage.RefreshConcurrencyLimit);
+        var settingsPage = (SettingsPage)sender!;
+        var refreshConcurrencyLimit = settingsPage.RefreshConcurrencyLimit;
         ViewModel.RefreshConcurrencyLimit = refreshConcurrencyLimit;
         _settings = _settings with { RefreshConcurrencyLimit = refreshConcurrencyLimit };
         await SaveSettingsAsync();
@@ -1669,12 +1576,8 @@ public sealed partial class MainWindow : Window
 
     private async void SettingsPage_RequestTimeoutChanged(object? sender, EventArgs e)
     {
-        if (sender is not SettingsPage settingsPage)
-        {
-            return;
-        }
-
-        var requestTimeoutSeconds = NormalizeRequestTimeout(settingsPage.RequestTimeoutSeconds);
+        var settingsPage = (SettingsPage)sender!;
+        var requestTimeoutSeconds = settingsPage.RequestTimeoutSeconds;
         ApplyRequestTimeout(requestTimeoutSeconds);
         _settings = _settings with { RequestTimeoutSeconds = requestTimeoutSeconds };
         await SaveSettingsAsync();
@@ -1682,11 +1585,7 @@ public sealed partial class MainWindow : Window
 
     private async void SettingsPage_ExternalStylesheetsChanged(object? sender, EventArgs e)
     {
-        if (sender is not SettingsPage settingsPage)
-        {
-            return;
-        }
-
+        var settingsPage = (SettingsPage)sender!;
         _settings = _settings with
         {
             LoadExternalArticleStylesheets = settingsPage.LoadExternalArticleStylesheets
@@ -1697,8 +1596,8 @@ public sealed partial class MainWindow : Window
 
     private async void SettingsPage_ProxyChanged(object? sender, EventArgs e)
     {
-        if (sender is not SettingsPage settingsPage ||
-            !settingsPage.TryGetProxyConfiguration(out var proxyMode, out var customProxyAddress))
+        var settingsPage = (SettingsPage)sender!;
+        if (!settingsPage.TryGetProxyConfiguration(out var proxyMode, out var customProxyAddress))
         {
             return;
         }
@@ -1714,11 +1613,7 @@ public sealed partial class MainWindow : Window
 
     private async void SettingsPage_ImportSubscriptionsRequested(object? sender, EventArgs e)
     {
-        if (sender is not SettingsPage settingsPage)
-        {
-            return;
-        }
-
+        var settingsPage = (SettingsPage)sender!;
         var localization = App.Current.Localization;
         if (ViewModel.IsBusy)
         {
@@ -1814,11 +1709,7 @@ public sealed partial class MainWindow : Window
 
     private async void SettingsPage_ExportSubscriptionsRequested(object? sender, EventArgs e)
     {
-        if (sender is not SettingsPage settingsPage)
-        {
-            return;
-        }
-
+        var settingsPage = (SettingsPage)sender!;
         var localization = App.Current.Localization;
         if (ViewModel.IsBusy)
         {
@@ -1859,9 +1750,6 @@ public sealed partial class MainWindow : Window
                 localization.Format("SubscriptionExportComplete", subscriptions.Count),
                 isError: false);
         }
-        catch (OperationCanceledException) when (_lifetime.IsCancellationRequested)
-        {
-        }
         catch (Exception exception)
         {
             settingsPage.ShowSubscriptionStatus(
@@ -1874,9 +1762,7 @@ public sealed partial class MainWindow : Window
         }
     }
 
-    private void SettingsPage_BackRequested(object? sender, EventArgs e) => CloseSettingsPage();
-
-    private void AboutPage_BackRequested(object? sender, EventArgs e) => CloseSettingsPage();
+    private void OverlayPage_BackRequested(object? sender, EventArgs e) => CloseSettingsPage();
 
     private void SettingsFrame_PointerPressed(object sender, PointerRoutedEventArgs e)
     {
@@ -1895,7 +1781,7 @@ public sealed partial class MainWindow : Window
     {
         if (SettingsFrame.Content is SettingsPage settingsPage)
         {
-            settingsPage.BackRequested -= SettingsPage_BackRequested;
+            settingsPage.BackRequested -= OverlayPage_BackRequested;
             settingsPage.ThemeChanged -= SettingsPage_ThemeChanged;
             settingsPage.LanguageChanged -= SettingsPage_LanguageChanged;
             settingsPage.RefreshIntervalChanged -= SettingsPage_RefreshIntervalChanged;
@@ -1908,7 +1794,7 @@ public sealed partial class MainWindow : Window
         }
         else if (SettingsFrame.Content is AboutPage aboutPage)
         {
-            aboutPage.BackRequested -= AboutPage_BackRequested;
+            aboutPage.BackRequested -= OverlayPage_BackRequested;
         }
 
         ResetSettingsFrame();
@@ -2350,13 +2236,13 @@ public sealed partial class MainWindow : Window
 
     private async void FeedPaneSplitter_DoubleTapped(object sender, DoubleTappedRoutedEventArgs e)
     {
-        SetFeedPaneWidth(DefaultFeedPaneWidth);
+        SetFeedPaneWidth(SettingsService.DefaultFeedPaneWidth);
         await PersistPaneWidthsAsync();
     }
 
     private async void ArticleListPaneSplitter_DoubleTapped(object sender, DoubleTappedRoutedEventArgs e)
     {
-        SetArticleListPaneWidth(DefaultArticleListPaneWidth);
+        SetArticleListPaneWidth(SettingsService.DefaultArticleListPaneWidth);
         await PersistPaneWidthsAsync();
     }
 
@@ -2397,12 +2283,8 @@ public sealed partial class MainWindow : Window
 
     private void ApplySavedPaneWidths()
     {
-        SetFeedPaneWidth(IsValidSavedWidth(_settings.FeedPaneWidth)
-            ? _settings.FeedPaneWidth
-            : DefaultFeedPaneWidth);
-        SetArticleListPaneWidth(IsValidSavedWidth(_settings.ArticleListPaneWidth)
-            ? _settings.ArticleListPaneWidth
-            : DefaultArticleListPaneWidth);
+        SetFeedPaneWidth(_settings.FeedPaneWidth);
+        SetArticleListPaneWidth(_settings.ArticleListPaneWidth);
     }
 
     private void SetFeedPaneWidth(double requestedWidth)
@@ -2454,21 +2336,6 @@ public sealed partial class MainWindow : Window
         }
     }
 
-    private static bool IsValidSavedWidth(double width) => double.IsFinite(width) && width > 0;
-
-    private static int NormalizeRefreshInterval(int refreshIntervalMinutes) =>
-        refreshIntervalMinutes > 0 ? refreshIntervalMinutes : DefaultRefreshIntervalMinutes;
-
-    private static int NormalizeRefreshConcurrencyLimit(int refreshConcurrencyLimit) =>
-        refreshConcurrencyLimit >= 0
-            ? refreshConcurrencyLimit
-            : SettingsService.DefaultRefreshConcurrencyLimit;
-
-    private static int NormalizeRequestTimeout(int requestTimeoutSeconds) =>
-        requestTimeoutSeconds is >= 0 and <= RequestTimeoutHandler.MaximumTimeoutSeconds
-            ? requestTimeoutSeconds
-            : SettingsService.DefaultRequestTimeoutSeconds;
-
     private static bool TryGetKeyboardResizeDelta(KeyRoutedEventArgs e, out double delta)
     {
         delta = e.Key switch
@@ -2503,8 +2370,6 @@ public sealed partial class MainWindow : Window
             _statusInfoBarIsOpenCallbackToken);
         _refreshTimer.Stop();
         _refreshTimer.Tick -= RefreshTimer_Tick;
-        _diagnosticTimer.Stop();
-        _diagnosticTimer.Tick -= DiagnosticTimer_Tick;
         _statusNotificationTimer.Stop();
         _statusNotificationTimer.Tick -= StatusNotificationTimer_Tick;
         _articleSearchDebounce?.Cancel();
@@ -2515,28 +2380,12 @@ public sealed partial class MainWindow : Window
 
     private void RefreshTimer_Tick(object? sender, object e)
     {
-        if (!ViewModel.IsBusy && ViewModel.Feeds.Count > 0 && ViewModel.RefreshCommand.CanExecute(null))
+        if (ViewModel.Feeds.Count > 0 && ViewModel.RefreshCommand.CanExecute(null))
         {
             DiagnosticLog.Information(
                 "refresh.timer_triggered",
                 new { feedCount = ViewModel.Feeds.Count });
             ViewModel.RefreshCommand.Execute(null);
         }
-    }
-
-    private void DiagnosticTimer_Tick(object? sender, object e)
-    {
-        var article = ViewModel.SelectedArticle;
-        DiagnosticLog.MemorySnapshot(
-            "app.heartbeat",
-            new
-            {
-                ViewModel.IsBusy,
-                feedCount = ViewModel.Feeds.Count,
-                articleCount = ViewModel.Articles.Count,
-                selectedArticleId = article?.Id,
-                selectedFeedId = article?.FeedId,
-                selectedContentContainsHtml = ArticleContentParser.ContainsHtmlMarkup(article?.DisplayContent)
-            });
     }
 }

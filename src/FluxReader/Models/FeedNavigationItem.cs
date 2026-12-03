@@ -110,6 +110,20 @@ public sealed partial class FeedNavigationItem : ObservableObject
         IEnumerable<Feed> feeds,
         ActionLabels labels) => new(group, feeds, labels);
 
+    internal void Detach()
+    {
+        if (Feed is not null)
+        {
+            Feed.PropertyChanged -= Feed_PropertyChanged;
+        }
+
+        foreach (var child in Children)
+        {
+            child.PropertyChanged -= Child_PropertyChanged;
+            child.Detach();
+        }
+    }
+
     internal void RemoveFeedChildren(IReadOnlySet<long> feedIds)
     {
         var removedChildren = Children
@@ -123,6 +137,7 @@ public sealed partial class FeedNavigationItem : ObservableObject
         foreach (var child in removedChildren)
         {
             child.PropertyChanged -= Child_PropertyChanged;
+            child.Detach();
             Children.Remove(child);
         }
 
@@ -156,8 +171,7 @@ public sealed partial class FeedNavigationItem : ObservableObject
             _ = LoadIconSourceAsync(Feed?.IconUrl);
         }
 
-        if (e.PropertyName == nameof(FluxReader.Models.Feed.UnreadCount) ||
-            e.PropertyName == nameof(FluxReader.Models.Feed.UnreadDisplay))
+        if (e.PropertyName == nameof(FluxReader.Models.Feed.UnreadCount))
         {
             OnPropertyChanged(nameof(UnreadCount));
             OnPropertyChanged(nameof(UnreadDisplay));
@@ -172,7 +186,7 @@ public sealed partial class FeedNavigationItem : ObservableObject
 
     private void Child_PropertyChanged(object? sender, PropertyChangedEventArgs e)
     {
-        if (e.PropertyName == nameof(UnreadCount) || e.PropertyName == nameof(UnreadDisplay))
+        if (e.PropertyName == nameof(UnreadCount))
         {
             OnPropertyChanged(nameof(UnreadCount));
             OnPropertyChanged(nameof(UnreadDisplay));
@@ -182,33 +196,21 @@ public sealed partial class FeedNavigationItem : ObservableObject
     private async Task LoadIconSourceAsync(string? value)
     {
         var version = Interlocked.Increment(ref _iconLoadVersion);
-        var isLocalFile = Uri.TryCreate(value, UriKind.Absolute, out var uri) && uri.IsFile;
         var source = await CreateIconSourceAsync(value);
         if (version == Volatile.Read(ref _iconLoadVersion))
         {
             IconSource = source;
-            if (isLocalFile)
-            {
-                IconFallbackVisibility = source is null
-                    ? Visibility.Visible
-                    : Visibility.Collapsed;
-            }
+            IconFallbackVisibility = source is null
+                ? Visibility.Visible
+                : Visibility.Collapsed;
         }
     }
 
     private static async Task<ImageSource?> CreateIconSourceAsync(string? value)
     {
-        if (!Uri.TryCreate(value, UriKind.Absolute, out var uri))
-        {
-            return null;
-        }
-
-        if (uri.Scheme == Uri.UriSchemeHttps || uri.Scheme == Uri.UriSchemeHttp)
-        {
-            return CreateUriIconSource(uri);
-        }
-
-        if (!uri.IsFile || !File.Exists(uri.LocalPath))
+        if (!Uri.TryCreate(value, UriKind.Absolute, out var uri) ||
+            !uri.IsFile ||
+            !File.Exists(uri.LocalPath))
         {
             return null;
         }
@@ -238,9 +240,4 @@ public sealed partial class FeedNavigationItem : ObservableObject
             return null;
         }
     }
-
-    private static ImageSource CreateUriIconSource(Uri uri) =>
-        Path.GetExtension(uri.AbsolutePath).Equals(".svg", StringComparison.OrdinalIgnoreCase)
-            ? new SvgImageSource { UriSource = uri }
-            : new BitmapImage { UriSource = uri };
 }

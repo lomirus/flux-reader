@@ -1,6 +1,5 @@
 using System.Net;
 using System.Net.Http.Headers;
-using System.Text;
 using FluxReader.Core.Services;
 
 namespace FluxReader.Services;
@@ -16,22 +15,7 @@ public sealed class ArticleStylesheetService : IDisposable
 
     public ArticleStylesheetService(IWebProxy proxy)
     {
-        _timeoutHandler = new RequestTimeoutHandler(new SocketsHttpHandler
-        {
-            AutomaticDecompression = DecompressionMethods.All,
-            AllowAutoRedirect = true,
-            MaxAutomaticRedirections = 8,
-            Proxy = proxy,
-            UseProxy = true
-        }, SettingsService.DefaultRequestTimeoutSeconds);
-        _httpClient = new HttpClient(_timeoutHandler)
-        {
-            Timeout = Timeout.InfiniteTimeSpan
-        };
-        var applicationVersion = typeof(ArticleStylesheetService).Assembly.GetName().Version?.ToString(3)
-                                 ?? "0.0.0";
-        _httpClient.DefaultRequestHeaders.UserAgent.ParseAdd(
-            $"FluxReader/{applicationVersion} (+Windows 11 RSS Reader)");
+        (_httpClient, _timeoutHandler) = HttpClientHelper.CreateClient(proxy);
         _httpClient.DefaultRequestHeaders.Accept.Add(
             new MediaTypeWithQualityHeaderValue("text/html"));
     }
@@ -47,7 +31,7 @@ public sealed class ArticleStylesheetService : IDisposable
         CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(pageUri);
-        if (!IsSupportedUri(pageUri))
+        if (!HttpUri.IsHttp(pageUri))
         {
             return [];
         }
@@ -82,7 +66,10 @@ public sealed class ArticleStylesheetService : IDisposable
 
             await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken);
             using var reader = new StreamReader(stream, detectEncodingFromByteOrderMarks: true);
-            var html = await ReadLimitedAsync(reader, cancellationToken);
+            var html = await HttpClientHelper.ReadLimitedAsync(
+                reader,
+                MaximumPageHtmlCharacters,
+                cancellationToken);
             var finalPageUri = response.RequestMessage?.RequestUri ?? pageUri;
             var stylesheets = WebsiteStylesheetParser.FindStylesheets(html, finalPageUri)
                 .Take(MaximumStylesheetsPerPage)
@@ -126,30 +113,4 @@ public sealed class ArticleStylesheetService : IDisposable
     }
 
     public void Dispose() => _httpClient.Dispose();
-
-    private static async Task<string> ReadLimitedAsync(
-        StreamReader reader,
-        CancellationToken cancellationToken)
-    {
-        var html = new StringBuilder();
-        var buffer = new char[8_192];
-        while (html.Length < MaximumPageHtmlCharacters)
-        {
-            var remaining = Math.Min(buffer.Length, MaximumPageHtmlCharacters - html.Length);
-            var read = await reader.ReadAsync(buffer.AsMemory(0, remaining), cancellationToken);
-            if (read == 0)
-            {
-                break;
-            }
-
-            html.Append(buffer, 0, read);
-        }
-
-        return html.ToString();
-    }
-
-    private static bool IsSupportedUri(Uri uri) =>
-        uri.IsAbsoluteUri &&
-        (uri.Scheme.Equals(Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase) ||
-         uri.Scheme.Equals(Uri.UriSchemeHttp, StringComparison.OrdinalIgnoreCase));
 }

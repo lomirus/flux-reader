@@ -1,10 +1,14 @@
 using System.Text.Json;
+using FluxReader.Core.Services;
 using FluxReader.Models;
 
 namespace FluxReader.Services;
 
 public sealed class SettingsService
 {
+    public const double DefaultFeedPaneWidth = 248;
+    public const double DefaultArticleListPaneWidth = 420;
+    public const int DefaultRefreshIntervalMinutes = 15;
     public const int DefaultRefreshConcurrencyLimit = 8;
     public const int DefaultRequestTimeoutSeconds = 30;
 
@@ -31,8 +35,9 @@ public sealed class SettingsService
             }
 
             await using var stream = File.OpenRead(_path);
-            return await JsonSerializer.DeserializeAsync<AppSettings>(stream, SerializerOptions, cancellationToken)
-                   ?? new AppSettings();
+            var settings = await JsonSerializer.DeserializeAsync<AppSettings>(stream, SerializerOptions, cancellationToken)
+                           ?? new AppSettings();
+            return settings.Normalize();
         }
         catch (Exception exception) when (exception is IOException or JsonException or UnauthorizedAccessException)
         {
@@ -63,13 +68,60 @@ public sealed class SettingsService
 
 public sealed record AppSettings(
     AppTheme Theme = AppTheme.System,
-    double FeedPaneWidth = 248,
-    double ArticleListPaneWidth = 420,
+    double FeedPaneWidth = SettingsService.DefaultFeedPaneWidth,
+    double ArticleListPaneWidth = SettingsService.DefaultArticleListPaneWidth,
     AppLanguage? Language = null,
-    int RefreshIntervalMinutes = 15,
+    int RefreshIntervalMinutes = SettingsService.DefaultRefreshIntervalMinutes,
     int RefreshConcurrencyLimit = SettingsService.DefaultRefreshConcurrencyLimit,
     int RequestTimeoutSeconds = SettingsService.DefaultRequestTimeoutSeconds,
     bool LoadExternalArticleStylesheets = false,
     ProxyMode ProxyMode = ProxyMode.System,
     string CustomProxyAddress = "",
-    bool ShowUnreadOnly = false);
+    bool ShowUnreadOnly = false)
+{
+    public AppSettings Normalize()
+    {
+        var theme = Enum.IsDefined(Theme) ? Theme : AppTheme.System;
+        var feedPaneWidth = double.IsFinite(FeedPaneWidth) && FeedPaneWidth > 0
+            ? FeedPaneWidth
+            : SettingsService.DefaultFeedPaneWidth;
+        var articleListPaneWidth = double.IsFinite(ArticleListPaneWidth) && ArticleListPaneWidth > 0
+            ? ArticleListPaneWidth
+            : SettingsService.DefaultArticleListPaneWidth;
+        AppLanguage? language = Language is { } savedLanguage && Enum.IsDefined(savedLanguage)
+            ? savedLanguage
+            : null;
+        var refreshIntervalMinutes = RefreshIntervalMinutes > 0
+            ? RefreshIntervalMinutes
+            : SettingsService.DefaultRefreshIntervalMinutes;
+        var refreshConcurrencyLimit = RefreshConcurrencyLimit >= 0
+            ? RefreshConcurrencyLimit
+            : SettingsService.DefaultRefreshConcurrencyLimit;
+        var requestTimeoutSeconds = RequestTimeoutSeconds is >= 0 and <= RequestTimeoutHandler.MaximumTimeoutSeconds
+            ? RequestTimeoutSeconds
+            : SettingsService.DefaultRequestTimeoutSeconds;
+        var proxyMode = Enum.IsDefined(ProxyMode) ? ProxyMode : ProxyMode.System;
+        var customProxyAddress = ConfigurableWebProxy.TryNormalizeAddress(
+            CustomProxyAddress,
+            out var normalizedProxyAddress)
+                ? normalizedProxyAddress
+                : string.Empty;
+        if (proxyMode == ProxyMode.Custom && string.IsNullOrEmpty(customProxyAddress))
+        {
+            proxyMode = ProxyMode.System;
+        }
+
+        return this with
+        {
+            Theme = theme,
+            FeedPaneWidth = feedPaneWidth,
+            ArticleListPaneWidth = articleListPaneWidth,
+            Language = language,
+            RefreshIntervalMinutes = refreshIntervalMinutes,
+            RefreshConcurrencyLimit = refreshConcurrencyLimit,
+            RequestTimeoutSeconds = requestTimeoutSeconds,
+            ProxyMode = proxyMode,
+            CustomProxyAddress = customProxyAddress
+        };
+    }
+}

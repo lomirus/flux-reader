@@ -1,4 +1,5 @@
 using System.Net;
+using System.Text;
 using System.Text.RegularExpressions;
 using AngleSharp.Dom;
 using AngleSharp.Html.Parser;
@@ -22,6 +23,13 @@ public static partial class ArticleContentParser
         "small", "source", "span", "strong", "sub", "summary", "sup", "table",
         "tbody", "td", "tfoot", "th", "thead", "time", "tr", "u", "ul", "var",
         "video", "wbr"
+    };
+
+    private static readonly HashSet<string> BlockElements = new(StringComparer.OrdinalIgnoreCase)
+    {
+        "p", "div", "li", "h1", "h2", "h3", "h4", "h5", "h6", "pre",
+        "blockquote", "section", "article", "tr", "table", "ul", "ol",
+        "dl", "dt", "dd", "figure", "figcaption"
     };
 
     private static readonly HashSet<string> GlobalAttributes = new(StringComparer.OrdinalIgnoreCase)
@@ -80,46 +88,117 @@ public static partial class ArticleContentParser
     public static bool ContainsHtmlMarkup(string? value) =>
         !string.IsNullOrEmpty(value) && HtmlMarkupRegex().IsMatch(value);
 
-    public static string ToPlainText(string? value, Uri? baseUri = null)
-        => ToPlainText(value, baseUri, includeImageAlternativeText: true);
-
-    private static string ToPlainText(
+    public static string ToPlainText(
         string? value,
-        Uri? baseUri,
-        bool includeImageAlternativeText)
+        int maximumLength = 200_000,
+        bool includeImageAlternativeText = true)
     {
-        var html = PrepareHtml(value, baseUri, int.MaxValue);
-        html = includeImageAlternativeText
-            ? HtmlImageRegex().Replace(html, match =>
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maximumLength);
+        if (string.IsNullOrWhiteSpace(value))
+        {
+            return string.Empty;
+        }
+
+        string text;
+        if (!ContainsHtmlMarkup(value))
+        {
+            text = WebUtility.HtmlDecode(value);
+        }
+        else
+        {
+            var document = new HtmlParser().ParseDocument(value);
+            var body = document.Body;
+            if (body is null)
             {
-                var alt = GetAttributeValue(match.Groups["attributes"].Value, "alt");
-                return string.IsNullOrWhiteSpace(alt) ? string.Empty : $"\n{alt}\n";
-            })
-            : HtmlImageRegex().Replace(html, string.Empty);
-        return HtmlTextConverter.ToPlainText(html, int.MaxValue);
+                return string.Empty;
+            }
+
+            foreach (var element in body.QuerySelectorAll(BlockedElementSelector).ToArray())
+            {
+                element.Remove();
+            }
+
+            var builder = new StringBuilder();
+            AppendPlainText(body, builder, includeImageAlternativeText);
+            text = builder.ToString();
+        }
+
+        text = NormalizePlainText(text);
+        return LimitLength(text, maximumLength);
     }
 
     public static string CreatePreviewText(
         string? summary,
         string? content,
-        Uri? baseUri,
         int maximumLength)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(maximumLength);
         var source = string.IsNullOrWhiteSpace(summary) ? content : summary;
-        var text = ToPlainText(source, baseUri, includeImageAlternativeText: false);
+        var text = ToPlainText(source, int.MaxValue, includeImageAlternativeText: false);
         var preview = string.Join(
             ' ',
             text.Split((char[]?)null, StringSplitOptions.RemoveEmptyEntries));
-        return LimitPreviewLength(preview, maximumLength);
+        return LimitLength(preview, maximumLength);
     }
 
-    private static string LimitPreviewLength(string preview, int maximumLength)
+    private static void AppendPlainText(
+        INode node,
+        StringBuilder builder,
+        bool includeImageAlternativeText)
     {
-        return preview.Length <= maximumLength
-            ? preview
-            : string.Concat(preview.AsSpan(0, maximumLength), "…");
+        foreach (var child in node.ChildNodes)
+        {
+            if (child is IText textNode)
+            {
+                builder.Append(textNode.Data);
+                continue;
+            }
+
+            if (child is not IElement element)
+            {
+                continue;
+            }
+
+            if (element.LocalName.Equals("br", StringComparison.OrdinalIgnoreCase))
+            {
+                builder.Append('\n');
+                continue;
+            }
+
+            if (element.LocalName.Equals("img", StringComparison.OrdinalIgnoreCase))
+            {
+                if (includeImageAlternativeText)
+                {
+                    var alt = element.GetAttribute("alt")?.Trim();
+                    if (!string.IsNullOrWhiteSpace(alt))
+                    {
+                        builder.Append('\n').Append(alt).Append('\n');
+                    }
+                }
+
+                continue;
+            }
+
+            AppendPlainText(element, builder, includeImageAlternativeText);
+            if (BlockElements.Contains(element.LocalName))
+            {
+                builder.Append('\n');
+            }
+        }
     }
+
+    private static string NormalizePlainText(string value)
+    {
+        var text = value.Replace('\u00A0', ' ');
+        text = WindowsNewlineRegex().Replace(text, "\n");
+        text = HorizontalWhitespaceRegex().Replace(text, " ");
+        return ExcessiveNewlineRegex().Replace(text, "\n\n").Trim();
+    }
+
+    private static string LimitLength(string text, int maximumLength) =>
+        text.Length <= maximumLength
+            ? text
+            : string.Concat(text.AsSpan(0, maximumLength), "…");
 
     private static void PromoteLazyImageSource(IElement element, Uri? baseUri)
     {
@@ -245,10 +324,15 @@ public static partial class ArticleContentParser
             return candidate;
         }
 
-        return TryResolveUri(candidate, baseUri, out var uri) &&
-               (uri.Scheme.Equals(Uri.UriSchemeHttp, StringComparison.OrdinalIgnoreCase) ||
-                uri.Scheme.Equals(Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase) ||
-                uri.Scheme.Equals(Uri.UriSchemeMailto, StringComparison.OrdinalIgnoreCase))
+        if (HttpUri.TryCreate(candidate, baseUri, out var httpUri))
+        {
+            return httpUri.AbsoluteUri;
+        }
+
+        var success = baseUri is null
+            ? Uri.TryCreate(candidate, UriKind.Absolute, out var uri)
+            : Uri.TryCreate(baseUri, candidate, out uri);
+        return success && uri is not null && uri.Scheme == Uri.UriSchemeMailto
             ? uri.AbsoluteUri
             : null;
     }
@@ -264,31 +348,9 @@ public static partial class ArticleContentParser
             return candidate;
         }
 
-        return TryResolveUri(candidate, baseUri, out var uri) &&
-               (uri.Scheme.Equals(Uri.UriSchemeHttp, StringComparison.OrdinalIgnoreCase) ||
-                uri.Scheme.Equals(Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase))
+        return HttpUri.TryCreate(candidate, baseUri, out var uri)
             ? uri.AbsoluteUri
             : null;
-    }
-
-    private static bool TryResolveUri(string value, Uri? baseUri, out Uri uri)
-    {
-        uri = null!;
-        if (string.IsNullOrWhiteSpace(value))
-        {
-            return false;
-        }
-
-        var success = baseUri is null
-            ? Uri.TryCreate(value, UriKind.Absolute, out var resolvedUri)
-            : Uri.TryCreate(baseUri, value, out resolvedUri);
-        if (!success || resolvedUri is null)
-        {
-            return false;
-        }
-
-        uri = resolvedUri;
-        return true;
     }
 
     private static void Unwrap(IElement element)
@@ -307,37 +369,18 @@ public static partial class ArticleContentParser
         element.Remove();
     }
 
-    private static string? GetAttributeValue(string attributes, string name)
-    {
-        foreach (Match match in HtmlAttributeRegex().Matches(attributes))
-        {
-            if (!match.Groups["name"].Value.Equals(name, StringComparison.OrdinalIgnoreCase))
-            {
-                continue;
-            }
-
-            foreach (var groupName in new[] { "double", "single", "bare" })
-            {
-                var group = match.Groups[groupName];
-                if (group.Success)
-                {
-                    return WebUtility.HtmlDecode(group.Value).Trim();
-                }
-            }
-        }
-
-        return null;
-    }
-
     [GeneratedRegex(@"<\s*/?\s*[A-Za-z][^>]*>", RegexOptions.Singleline)]
     private static partial Regex HtmlMarkupRegex();
 
-    [GeneratedRegex(@"<img\b(?<attributes>[^>]*)/?\s*>", RegexOptions.IgnoreCase | RegexOptions.Singleline)]
-    private static partial Regex HtmlImageRegex();
-
-    [GeneratedRegex(@"(?<name>[A-Za-z_:][\w:.-]*)\s*=\s*(?:""(?<double>[^""]*)""|'(?<single>[^']*)'|(?<bare>[^\s""'=<>`]+))", RegexOptions.Singleline)]
-    private static partial Regex HtmlAttributeRegex();
-
     [GeneratedRegex(@"^data:image/(?:avif|gif|jpeg|png|webp);base64,[A-Za-z0-9+/=\r\n]+$", RegexOptions.IgnoreCase)]
     private static partial Regex SafeDataImageRegex();
+
+    [GeneratedRegex(@"\r\n?")]
+    private static partial Regex WindowsNewlineRegex();
+
+    [GeneratedRegex(@"[\t\f\v ]+")]
+    private static partial Regex HorizontalWhitespaceRegex();
+
+    [GeneratedRegex(@"\n{3,}")]
+    private static partial Regex ExcessiveNewlineRegex();
 }

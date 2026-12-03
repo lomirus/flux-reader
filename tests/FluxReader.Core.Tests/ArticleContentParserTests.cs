@@ -98,7 +98,6 @@ public sealed class ArticleContentParserTests
         var preview = ArticleContentParser.CreatePreviewText(
             "<p>Summary <strong>text</strong></p>",
             "<p>Content text</p>",
-            null,
             256);
 
         Assert.AreEqual("Summary text", preview);
@@ -110,7 +109,6 @@ public sealed class ArticleContentParserTests
         var preview = ArticleContentParser.CreatePreviewText(
             "  ",
             "<p>Content text</p>",
-            null,
             7);
 
         Assert.AreEqual("Content…", preview);
@@ -133,7 +131,6 @@ public sealed class ArticleContentParserTests
         var preview = ArticleContentParser.CreatePreviewText(
             "",
             content,
-            null,
             256);
 
         Assert.AreEqual("ickshonpe pushed to ui-layout-tree in ickshonpe/bevy", preview);

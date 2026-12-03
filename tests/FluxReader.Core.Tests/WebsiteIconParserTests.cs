@@ -6,7 +6,7 @@ namespace FluxReader.Core.Tests;
 public sealed class WebsiteIconParserTests
 {
     [TestMethod]
-    public void FindIconUri_ParsesRelativeUnquotedHref()
+    public void FindIconUris_ParsesRelativeUnquotedHref()
     {
         const string html = """
             <html><head>
@@ -14,13 +14,13 @@ public sealed class WebsiteIconParserTests
             </head></html>
             """;
 
-        var result = WebsiteIconParser.FindIconUri(html, new Uri("https://bevy.org/news/"));
+        var result = WebsiteIconParser.FindIconUris(html, new Uri("https://bevy.org/news/")).FirstOrDefault();
 
         Assert.AreEqual(new Uri("https://bevy.org/assets/favicon.png"), result);
     }
 
     [TestMethod]
-    public void FindIconUri_PrefersLargestStandardIconOverAppleTouchIcon()
+    public void FindIconUris_PrefersLargestStandardIconOverAppleTouchIcon()
     {
         const string html = """
             <link rel="apple-touch-icon" sizes="180x180" href="/icons/apple-touch-icon.png">
@@ -28,17 +28,17 @@ public sealed class WebsiteIconParserTests
             <link rel="icon" type="image/png" sizes="32x32" href="/icons/favicon-32x32.png">
             """;
 
-        var result = WebsiteIconParser.FindIconUri(html, new Uri("https://joonaa.dev/"));
+        var result = WebsiteIconParser.FindIconUris(html, new Uri("https://joonaa.dev/")).FirstOrDefault();
 
         Assert.AreEqual(new Uri("https://joonaa.dev/icons/favicon-32x32.png"), result);
     }
 
     [TestMethod]
-    public void FindIconUri_RejectsNonHttpIcon()
+    public void FindIconUris_RejectsNonHttpIcon()
     {
         const string html = "<link rel='icon' href='file:///c:/windows/win.ini'>";
 
-        var result = WebsiteIconParser.FindIconUri(html, new Uri("https://example.com/"));
+        var result = WebsiteIconParser.FindIconUris(html, new Uri("https://example.com/")).FirstOrDefault();
 
         Assert.IsNull(result);
     }

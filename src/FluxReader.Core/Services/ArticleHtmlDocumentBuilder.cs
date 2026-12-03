@@ -168,9 +168,7 @@ public static class ArticleHtmlDocumentBuilder
         }
 
         var links = externalStylesheets
-            .Where(stylesheet =>
-                stylesheet.Uri.Scheme.Equals(Uri.UriSchemeHttps, StringComparison.OrdinalIgnoreCase) ||
-                stylesheet.Uri.Scheme.Equals(Uri.UriSchemeHttp, StringComparison.OrdinalIgnoreCase))
+            .Where(stylesheet => HttpUri.IsHttp(stylesheet.Uri))
             .Distinct()
             .Select(stylesheet =>
             {

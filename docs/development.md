@@ -74,8 +74,7 @@ Application data is stored in `%LOCALAPPDATA%\FluxReader`.
 | `reader.db` | Subscriptions, articles, and reading state |
 | `settings.json` | Theme, language, refresh interval, and pane widths |
 | `Logs\FluxReader-*.jsonl` | Recent session and crash diagnostics |
-| `notifications.log` | Notification registration, delivery, or unregistration failures; created only after a failure |
-| `notification-icons\`, `WebView2\` | Local notification icon cache and article-view data |
+| `feed-icons\`, `WebView2\` | Local feed icon cache and article-view data |
 
 ## Unread indicator smoke test
 
