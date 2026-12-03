@@ -204,20 +204,43 @@
                     <RowDefinition Height="*" />
                 </Grid.RowDefinitions>
 
-                <ToggleButton
-                    x:Name="AllArticlesButton"
+                <Grid
                     Grid.Row="0"
-                    HorizontalContentAlignment="Stretch"
-                    Click="AllArticles_Click">
-                    <Grid ColumnSpacing="10">
-                        <Grid.ColumnDefinitions>
-                            <ColumnDefinition Width="Auto" />
-                            <ColumnDefinition Width="*" />
-                        </Grid.ColumnDefinitions>
-                        <FontIcon FontSize="16" Glyph="&#xE8F1;" />
-                        <TextBlock x:Name="AllArticlesText" Grid.Column="1" />
-                    </Grid>
-                </ToggleButton>
+                    HorizontalAlignment="Left"
+                    ColumnSpacing="8">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="*" />
+                        <ColumnDefinition Width="Auto" />
+                    </Grid.ColumnDefinitions>
+                    <ToggleButton
+                        x:Name="AllArticlesButton"
+                        Grid.Column="0"
+                        HorizontalContentAlignment="Stretch"
+                        Click="AllArticles_Click">
+                        <Grid ColumnSpacing="10">
+                            <Grid.ColumnDefinitions>
+                                <ColumnDefinition Width="Auto" />
+                                <ColumnDefinition Width="*" />
+                            </Grid.ColumnDefinitions>
+                            <FontIcon FontSize="16" Glyph="&#xE8F1;" />
+                            <TextBlock
+                                x:Name="AllArticlesText"
+                                Grid.Column="1"
+                                TextTrimming="CharacterEllipsis" />
+                        </Grid>
+                    </ToggleButton>
+                    <ToggleButton
+                        x:Name="UnreadFilterToggleButton"
+                        Grid.Column="1"
+                        Width="32"
+                        MinHeight="32"
+                        Padding="0"
+                        VerticalAlignment="Stretch"
+                        Click="UnreadFilterToggle_Click"
+                        IsChecked="{Binding IsUnreadFilterEnabled, Mode=OneWay}">
+                        <FontIcon FontSize="14" Glyph="&#xE8C3;" />
+                    </ToggleButton>
+                </Grid>
                 <TextBlock
                     x:Name="FeedsHeaderText"
                     Grid.Row="2"
@@ -404,15 +427,6 @@
                             Command="{Binding MarkCurrentListReadCommand}">
                             <FontIcon FontSize="14" Glyph="&#xE73E;" />
                         </Button>
-                        <ToggleButton
-                            x:Name="UnreadFilterToggleButton"
-                            Width="32"
-                            Height="32"
-                            Padding="0"
-                            Click="UnreadFilterToggle_Click"
-                            IsChecked="{Binding IsUnreadFilterEnabled, Mode=OneWay}">
-                            <FontIcon FontSize="14" Glyph="&#xE8C3;" />
-                        </ToggleButton>
                     </StackPanel>
                     <AutoSuggestBox
                         x:Name="ArticleSearchBox"
