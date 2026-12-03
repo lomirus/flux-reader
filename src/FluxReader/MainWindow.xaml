@@ -204,7 +204,8 @@
                     <RowDefinition Height="*" />
                 </Grid.RowDefinitions>
 
-                <Button
+                <ToggleButton
+                    x:Name="AllArticlesButton"
                     Grid.Row="0"
                     HorizontalContentAlignment="Stretch"
                     Click="AllArticles_Click">
@@ -216,7 +217,7 @@
                         <FontIcon FontSize="16" Glyph="&#xE8F1;" />
                         <TextBlock x:Name="AllArticlesText" Grid.Column="1" />
                     </Grid>
-                </Button>
+                </ToggleButton>
                 <TextBlock
                     x:Name="FeedsHeaderText"
                     Grid.Row="2"

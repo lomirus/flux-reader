@@ -86,6 +86,8 @@ public sealed partial class MainViewModel : ObservableObject
 
     public int SelectedFeedCount => _selectedFeedIds.Count;
 
+    public bool IsAllArticlesSelected => _selectedFeedIds.Count == 0 && SelectedGroup is null;
+
     public int RefreshConcurrencyLimit { get; set; } = SettingsService.DefaultRefreshConcurrencyLimit;
 
     public DateTimeOffset? LastRefreshedAt => Feeds
@@ -1555,6 +1557,7 @@ public sealed partial class MainViewModel : ObservableObject
 
         OnPropertyChanged(nameof(SelectedFeedIds));
         OnPropertyChanged(nameof(SelectedFeedCount));
+        OnPropertyChanged(nameof(IsAllArticlesSelected));
         OnPropertyChanged(nameof(ArticleListTitle));
         OnPropertyChanged(nameof(ArticleListGlyph));
     }

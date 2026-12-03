@@ -138,6 +138,7 @@ public sealed partial class MainWindow : Window
         ViewModel.PropertyChanged += ViewModel_PropertyChanged;
         ViewModel.StatusNotificationRequested += ViewModel_StatusNotificationRequested;
         ApplyLocalization();
+        UpdateAllArticlesButtonState();
         RootGrid.Loaded += RootGrid_Loaded;
         _refreshTimer.Tick += RefreshTimer_Tick;
         _diagnosticTimer.Tick += DiagnosticTimer_Tick;
@@ -1051,6 +1052,11 @@ public sealed partial class MainWindow : Window
             SynchronizeFeedListSelection();
         }
 
+        if (e.PropertyName == nameof(MainViewModel.IsAllArticlesSelected))
+        {
+            UpdateAllArticlesButtonState();
+        }
+
         if (e.PropertyName == nameof(MainViewModel.LastRefreshedAt))
         {
             UpdateRefreshButtonToolTip();
@@ -1445,9 +1451,14 @@ public sealed partial class MainWindow : Window
 
     private async void AllArticles_Click(object sender, RoutedEventArgs e)
     {
+        AllArticlesButton.IsChecked = true;
         await ViewModel.SelectAllArticlesAsync(_lifetime.Token);
+        UpdateAllArticlesButtonState();
         HideArticleReader();
     }
+
+    private void UpdateAllArticlesButtonState() =>
+        AllArticlesButton.IsChecked = ViewModel.IsAllArticlesSelected;
 
     private async void UnreadFilterToggle_Click(object sender, RoutedEventArgs e)
     {
