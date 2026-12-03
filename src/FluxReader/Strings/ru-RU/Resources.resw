@@ -152,4 +152,13 @@
   <data name="TrayOpen" xml:space="preserve"><value>Открыть FluxReader</value></data>
   <data name="TrayExit" xml:space="preserve"><value>Выход</value></data>
   <data name="FeedCatchUpIncomplete" xml:space="preserve"><value>Синхронизация истории ленты ещё не завершена.</value></data>
+  <data name="OpenAllInBrowser" xml:space="preserve"><value>Открыть все статьи в браузере</value></data>
+  <data name="Open" xml:space="preserve"><value>Открыть</value></data>
+  <data name="OpenAllInBrowserConfirmTitle" xml:space="preserve"><value>Открыть {0} ссылок в браузере?</value></data>
+  <data name="OpenAllInBrowserConfirmMessage" xml:space="preserve"><value>В браузере по умолчанию будет открыто {0} ссылок на статьи из текущего списка.</value></data>
+  <data name="NoArticleLinksAvailable" xml:space="preserve"><value>В текущем списке нет ссылок на статьи, которые можно открыть.</value></data>
+  <data name="OpenArticleLinksFailed" xml:space="preserve"><value>Не удалось открыть ссылки на статьи в браузере.</value></data>
+  <data name="OpenedArticleLinksOne" xml:space="preserve"><value>Открыта {0} ссылка на статью в браузере.</value></data>
+  <data name="OpenedArticleLinksOther" xml:space="preserve"><value>Открыто ссылок на статьи в браузере: {0}.</value></data>
+  <data name="OpenedArticleLinksPartial" xml:space="preserve"><value>Открыто ссылок на статьи в браузере: {0} из {1}.</value></data>
 </root>

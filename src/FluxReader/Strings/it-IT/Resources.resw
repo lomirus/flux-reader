@@ -152,4 +152,13 @@
   <data name="TrayOpen" xml:space="preserve"><value>Apri FluxReader</value></data>
   <data name="TrayExit" xml:space="preserve"><value>Esci</value></data>
   <data name="FeedCatchUpIncomplete" xml:space="preserve"><value>Il recupero della cronologia del feed non è ancora completo.</value></data>
+  <data name="OpenAllInBrowser" xml:space="preserve"><value>Apri tutti gli articoli nel browser</value></data>
+  <data name="Open" xml:space="preserve"><value>Apri</value></data>
+  <data name="OpenAllInBrowserConfirmTitle" xml:space="preserve"><value>Aprire {0} link nel browser?</value></data>
+  <data name="OpenAllInBrowserConfirmMessage" xml:space="preserve"><value>Verranno aperti {0} link di articoli dall'elenco corrente nel browser predefinito.</value></data>
+  <data name="NoArticleLinksAvailable" xml:space="preserve"><value>Non ci sono link di articoli da aprire nell'elenco corrente.</value></data>
+  <data name="OpenArticleLinksFailed" xml:space="preserve"><value>Impossibile aprire i link degli articoli nel browser.</value></data>
+  <data name="OpenedArticleLinksOne" xml:space="preserve"><value>Aperto {0} link di articolo nel browser.</value></data>
+  <data name="OpenedArticleLinksOther" xml:space="preserve"><value>Aperti {0} link di articoli nel browser.</value></data>
+  <data name="OpenedArticleLinksPartial" xml:space="preserve"><value>Aperti {0} di {1} link di articoli nel browser.</value></data>
 </root>

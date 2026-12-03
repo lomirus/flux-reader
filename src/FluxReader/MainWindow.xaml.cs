@@ -42,6 +42,7 @@ public sealed partial class MainWindow : Window
     // reuse its image cache; HTTP also preserves articles with HTTP resources.
     private const string ArticleDocumentOrigin = "http://article.fluxreader.invalid/";
     private const int DefaultRefreshIntervalMinutes = 15;
+    private const int OpenAllLinksConfirmationThreshold = 15;
     private static readonly string[] FeedSelectionIndicatorBrushResourceKeys =
     [
         "ListViewItemSelectionIndicatorBrush",
@@ -84,6 +85,7 @@ public sealed partial class MainWindow : Window
     private CancellationTokenSource? _articleSearchDebounce;
     private bool _isSynchronizingFeedListSelection;
     private bool _isOpeningNotificationArticle;
+    private bool _isOpeningCurrentListInBrowser;
     private AppSettings _settings = new();
     private long? _pendingNotificationArticleId;
     private bool _settingsLoaded;
@@ -1455,6 +1457,56 @@ public sealed partial class MainWindow : Window
         await ViewModel.SetArticleFilterAsync(filter, _lifetime.Token);
     }
 
+    private async void OpenCurrentListInBrowser_Click(object sender, RoutedEventArgs e)
+    {
+        if (_isOpeningCurrentListInBrowser)
+        {
+            return;
+        }
+
+        var links = ViewModel.GetCurrentArticleLinks();
+        if (links.Count == 0)
+        {
+            ViewModel.NotifyNoCurrentArticleLinks();
+            return;
+        }
+
+        _isOpeningCurrentListInBrowser = true;
+        OpenCurrentListInBrowserButton.IsEnabled = false;
+        try
+        {
+            if (links.Count >= OpenAllLinksConfirmationThreshold &&
+                !await ConfirmOpenArticleLinksAsync(links.Count))
+            {
+                return;
+            }
+
+            await ViewModel.OpenArticleLinksAsync(links, _lifetime.Token);
+        }
+        finally
+        {
+            _isOpeningCurrentListInBrowser = false;
+            OpenCurrentListInBrowserButton.IsEnabled = true;
+        }
+    }
+
+    private async Task<bool> ConfirmOpenArticleLinksAsync(int linkCount)
+    {
+        var localization = App.Current.Localization;
+        var dialog = new ContentDialog
+        {
+            XamlRoot = RootGrid.XamlRoot,
+            RequestedTheme = RootGrid.ActualTheme,
+            Title = localization.Format("OpenAllInBrowserConfirmTitle", linkCount),
+            Content = localization.Format("OpenAllInBrowserConfirmMessage", linkCount),
+            PrimaryButtonText = localization.GetString("Open"),
+            CloseButtonText = localization.GetString("Cancel"),
+            DefaultButton = ContentDialogButton.Primary
+        };
+
+        return await dialog.ShowAsync() == ContentDialogResult.Primary;
+    }
+
     private async void ArticleSearchBox_TextChanged(
         AutoSuggestBox sender,
         AutoSuggestBoxTextChangedEventArgs args)
@@ -1927,6 +1979,10 @@ public sealed partial class MainWindow : Window
         var searchArticles = localization.GetString("SearchArticles");
         ArticleSearchBox.PlaceholderText = searchArticles;
         AutomationProperties.SetName(ArticleSearchBox, searchArticles);
+
+        var openAllInBrowser = localization.GetString("OpenAllInBrowser");
+        AutomationProperties.SetName(OpenCurrentListInBrowserButton, openAllInBrowser);
+        ToolTipService.SetToolTip(OpenCurrentListInBrowserButton, openAllInBrowser);
 
         var markAllRead = localization.GetString("MarkAllRead");
         AutomationProperties.SetName(MarkCurrentListReadButton, markAllRead);

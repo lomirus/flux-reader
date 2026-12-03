@@ -152,4 +152,13 @@
   <data name="TrayOpen" xml:space="preserve"><value>FluxReader を開く</value></data>
   <data name="TrayExit" xml:space="preserve"><value>終了</value></data>
   <data name="FeedCatchUpIncomplete" xml:space="preserve"><value>フィード履歴の取得が完了していません。</value></data>
+  <data name="OpenAllInBrowser" xml:space="preserve"><value>すべての記事をブラウザーで開く</value></data>
+  <data name="Open" xml:space="preserve"><value>開く</value></data>
+  <data name="OpenAllInBrowserConfirmTitle" xml:space="preserve"><value>{0} 件のリンクをブラウザーで開きますか？</value></data>
+  <data name="OpenAllInBrowserConfirmMessage" xml:space="preserve"><value>現在のリストにある {0} 件の記事リンクを既定のブラウザーで開きます。</value></data>
+  <data name="NoArticleLinksAvailable" xml:space="preserve"><value>現在のリストに開ける記事リンクがありません。</value></data>
+  <data name="OpenArticleLinksFailed" xml:space="preserve"><value>ブラウザーで記事リンクを開けませんでした。</value></data>
+  <data name="OpenedArticleLinksOne" xml:space="preserve"><value>{0} 件の記事リンクをブラウザーで開きました。</value></data>
+  <data name="OpenedArticleLinksOther" xml:space="preserve"><value>{0} 件の記事リンクをブラウザーで開きました。</value></data>
+  <data name="OpenedArticleLinksPartial" xml:space="preserve"><value>{1} 件中 {0} 件の記事リンクをブラウザーで開きました。</value></data>
 </root>

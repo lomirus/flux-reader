@@ -152,4 +152,13 @@
   <data name="TrayOpen" xml:space="preserve"><value>開啟 FluxReader</value></data>
   <data name="TrayExit" xml:space="preserve"><value>結束</value></data>
   <data name="FeedCatchUpIncomplete" xml:space="preserve"><value>此訂閱的歷史補抓尚未完成。</value></data>
+  <data name="OpenAllInBrowser" xml:space="preserve"><value>在瀏覽器中開啟所有文章</value></data>
+  <data name="Open" xml:space="preserve"><value>開啟</value></data>
+  <data name="OpenAllInBrowserConfirmTitle" xml:space="preserve"><value>要在瀏覽器中開啟 {0} 個連結嗎？</value></data>
+  <data name="OpenAllInBrowserConfirmMessage" xml:space="preserve"><value>這將在預設瀏覽器中開啟目前清單中的 {0} 篇文章連結。</value></data>
+  <data name="NoArticleLinksAvailable" xml:space="preserve"><value>目前清單中沒有可開啟的文章連結。</value></data>
+  <data name="OpenArticleLinksFailed" xml:space="preserve"><value>無法在瀏覽器中開啟文章連結。</value></data>
+  <data name="OpenedArticleLinksOne" xml:space="preserve"><value>已在瀏覽器中開啟 {0} 篇文章連結。</value></data>
+  <data name="OpenedArticleLinksOther" xml:space="preserve"><value>已在瀏覽器中開啟 {0} 篇文章連結。</value></data>
+  <data name="OpenedArticleLinksPartial" xml:space="preserve"><value>已在瀏覽器中開啟 {0}/{1} 篇文章連結。</value></data>
 </root>

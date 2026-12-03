@@ -152,4 +152,13 @@
   <data name="TrayOpen" xml:space="preserve"><value>Otwórz FluxReader</value></data>
   <data name="TrayExit" xml:space="preserve"><value>Zakończ</value></data>
   <data name="FeedCatchUpIncomplete" xml:space="preserve"><value>Uzupełnianie historii kanału nie zostało zakończone.</value></data>
+  <data name="OpenAllInBrowser" xml:space="preserve"><value>Otwórz wszystkie artykuły w przeglądarce</value></data>
+  <data name="Open" xml:space="preserve"><value>Otwórz</value></data>
+  <data name="OpenAllInBrowserConfirmTitle" xml:space="preserve"><value>Otworzyć {0} linków w przeglądarce?</value></data>
+  <data name="OpenAllInBrowserConfirmMessage" xml:space="preserve"><value>Spowoduje to otwarcie {0} linków do artykułów z bieżącej listy w domyślnej przeglądarce.</value></data>
+  <data name="NoArticleLinksAvailable" xml:space="preserve"><value>Na bieżącej liście nie ma linków do artykułów do otwarcia.</value></data>
+  <data name="OpenArticleLinksFailed" xml:space="preserve"><value>Nie udało się otworzyć linków do artykułów w przeglądarce.</value></data>
+  <data name="OpenedArticleLinksOne" xml:space="preserve"><value>Otwarto {0} link do artykułu w przeglądarce.</value></data>
+  <data name="OpenedArticleLinksOther" xml:space="preserve"><value>Otwarto {0} linków do artykułów w przeglądarce.</value></data>
+  <data name="OpenedArticleLinksPartial" xml:space="preserve"><value>Otwarto {0} z {1} linków do artykułów w przeglądarce.</value></data>
 </root>

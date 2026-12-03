@@ -152,4 +152,13 @@
   <data name="TrayOpen" xml:space="preserve"><value>Ouvrir FluxReader</value></data>
   <data name="TrayExit" xml:space="preserve"><value>Quitter</value></data>
   <data name="FeedCatchUpIncomplete" xml:space="preserve"><value>Le rattrapage de l’historique du flux est incomplet.</value></data>
+  <data name="OpenAllInBrowser" xml:space="preserve"><value>Ouvrir tous les articles dans le navigateur</value></data>
+  <data name="Open" xml:space="preserve"><value>Ouvrir</value></data>
+  <data name="OpenAllInBrowserConfirmTitle" xml:space="preserve"><value>Ouvrir {0} liens dans le navigateur ?</value></data>
+  <data name="OpenAllInBrowserConfirmMessage" xml:space="preserve"><value>Cela ouvrira {0} liens d'articles de la liste actuelle dans votre navigateur par défaut.</value></data>
+  <data name="NoArticleLinksAvailable" xml:space="preserve"><value>La liste actuelle ne contient aucun lien d'article à ouvrir.</value></data>
+  <data name="OpenArticleLinksFailed" xml:space="preserve"><value>Impossible d'ouvrir les liens des articles dans le navigateur.</value></data>
+  <data name="OpenedArticleLinksOne" xml:space="preserve"><value>{0} lien d'article ouvert dans le navigateur.</value></data>
+  <data name="OpenedArticleLinksOther" xml:space="preserve"><value>{0} liens d'articles ouverts dans le navigateur.</value></data>
+  <data name="OpenedArticleLinksPartial" xml:space="preserve"><value>{0} liens d'articles sur {1} ouverts dans le navigateur.</value></data>
 </root>

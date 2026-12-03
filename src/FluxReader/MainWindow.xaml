@@ -342,13 +342,15 @@
                         <ColumnDefinition Width="*" />
                         <ColumnDefinition Width="Auto" />
                         <ColumnDefinition Width="Auto" />
-                        <ColumnDefinition Width="Auto" />
                     </Grid.ColumnDefinitions>
-                    <StackPanel
+                    <Grid
                         Grid.Column="0"
                         VerticalAlignment="Center"
-                        Orientation="Horizontal"
-                        Spacing="10">
+                        ColumnSpacing="10">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="Auto" />
+                            <ColumnDefinition Width="*" />
+                        </Grid.ColumnDefinitions>
                         <Grid Width="24" Height="24">
                             <FontIcon
                                 VerticalAlignment="Center"
@@ -367,41 +369,54 @@
                             </Border>
                         </Grid>
                         <TextBlock
+                            Grid.Column="1"
                             VerticalAlignment="Center"
                             FontSize="20"
                             FontWeight="SemiBold"
-                            Text="{Binding ArticleListTitle}" />
-                    </StackPanel>
-                    <Button
-                        x:Name="MarkCurrentListReadButton"
-                        Grid.Column="2"
-                        Width="32"
-                        Height="32"
-                        Margin="8,0"
-                        Padding="0"
-                        Command="{Binding MarkCurrentListReadCommand}">
-                        <FontIcon FontSize="14" Glyph="&#xE73E;" />
-                    </Button>
-                    <ToggleButton
-                        x:Name="UnreadFilterToggleButton"
-                        Grid.Column="3"
-                        Width="32"
-                        Height="32"
-                        Padding="0"
-                        Click="UnreadFilterToggle_Click"
-                        IsChecked="{Binding IsUnreadFilterEnabled, Mode=OneWay}">
-                        <FontIcon FontSize="14" Glyph="&#xE8C3;" />
-                    </ToggleButton>
+                            Text="{Binding ArticleListTitle}"
+                            TextTrimming="CharacterEllipsis" />
+                    </Grid>
                     <TextBlock
                         Grid.Column="1"
                         Margin="8,0,0,0"
                         VerticalAlignment="Center"
                         Opacity="0.6"
                         Text="{Binding ArticleCountText}" />
+                    <StackPanel
+                        Grid.Column="2"
+                        Margin="8,0,0,0"
+                        Orientation="Horizontal"
+                        Spacing="8">
+                        <Button
+                            x:Name="OpenCurrentListInBrowserButton"
+                            Width="32"
+                            Height="32"
+                            Padding="0"
+                            Click="OpenCurrentListInBrowser_Click">
+                            <FontIcon FontSize="14" Glyph="&#xE8A7;" />
+                        </Button>
+                        <Button
+                            x:Name="MarkCurrentListReadButton"
+                            Width="32"
+                            Height="32"
+                            Padding="0"
+                            Command="{Binding MarkCurrentListReadCommand}">
+                            <FontIcon FontSize="14" Glyph="&#xE73E;" />
+                        </Button>
+                        <ToggleButton
+                            x:Name="UnreadFilterToggleButton"
+                            Width="32"
+                            Height="32"
+                            Padding="0"
+                            Click="UnreadFilterToggle_Click"
+                            IsChecked="{Binding IsUnreadFilterEnabled, Mode=OneWay}">
+                            <FontIcon FontSize="14" Glyph="&#xE8C3;" />
+                        </ToggleButton>
+                    </StackPanel>
                     <AutoSuggestBox
                         x:Name="ArticleSearchBox"
                         Grid.Row="1"
-                        Grid.ColumnSpan="4"
+                        Grid.ColumnSpan="3"
                         Margin="0,8,0,0"
                         QueryIcon="Find"
                         TextChanged="ArticleSearchBox_TextChanged" />

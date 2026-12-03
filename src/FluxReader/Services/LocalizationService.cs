@@ -60,6 +60,9 @@ public sealed class LocalizationService
     public string FormatRefreshComplete(int newArticleCount) =>
         Format(newArticleCount == 1 ? "RefreshCompleteOne" : "RefreshCompleteOther", newArticleCount);
 
+    public string FormatOpenedArticleLinks(int count) =>
+        Format(count == 1 ? "OpenedArticleLinksOne" : "OpenedArticleLinksOther", count);
+
     internal static AppLanguage DetectSystemLanguage(string languageTag)
     {
         var subtags = languageTag.Split(['-', '_'], StringSplitOptions.RemoveEmptyEntries);

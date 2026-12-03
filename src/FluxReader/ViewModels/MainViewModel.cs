@@ -694,7 +694,7 @@ public sealed partial class MainViewModel : ObservableObject
     private async Task OpenArticleAsync()
     {
         if (SelectedArticle is null ||
-            !Uri.TryCreate(SelectedArticle.Link, UriKind.Absolute, out var uri))
+            !ArticleLinkResolver.TryGetOpenableLink(SelectedArticle.Link, out var uri))
         {
             ShowStatus(
                 _localization.GetString("ArticleLinkUnavailable"),
@@ -703,6 +703,78 @@ public sealed partial class MainViewModel : ObservableObject
         }
 
         await Launcher.LaunchUriAsync(uri);
+    }
+
+    public IReadOnlyList<Uri> GetCurrentArticleLinks() =>
+        ArticleLinkResolver.GetOpenableLinks(Articles.Select(article => article.Link));
+
+    public void NotifyNoCurrentArticleLinks() =>
+        ShowStatus(
+            _localization.GetString("NoArticleLinksAvailable"),
+            StatusNotificationSeverity.Warning);
+
+    public async Task OpenArticleLinksAsync(
+        IReadOnlyList<Uri> links,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(links);
+
+        if (links.Count == 0)
+        {
+            NotifyNoCurrentArticleLinks();
+            return;
+        }
+
+        var openedCount = 0;
+        foreach (var uri in links)
+        {
+            if (cancellationToken.IsCancellationRequested)
+            {
+                break;
+            }
+
+            try
+            {
+                if (await Launcher.LaunchUriAsync(uri))
+                {
+                    openedCount++;
+                }
+            }
+            catch (Exception exception)
+            {
+                DiagnosticLog.Warning(
+                    "articles.open_in_browser_failed",
+                    new
+                    {
+                        host = uri.Host,
+                        error = exception.Message
+                    });
+            }
+        }
+
+        if (cancellationToken.IsCancellationRequested)
+        {
+            return;
+        }
+
+        if (openedCount == 0)
+        {
+            ShowStatus(
+                _localization.GetString("OpenArticleLinksFailed"),
+                StatusNotificationSeverity.Warning);
+        }
+        else if (openedCount < links.Count)
+        {
+            ShowStatus(
+                _localization.Format("OpenedArticleLinksPartial", openedCount, links.Count),
+                StatusNotificationSeverity.Warning);
+        }
+        else
+        {
+            ShowStatus(
+                _localization.FormatOpenedArticleLinks(openedCount),
+                StatusNotificationSeverity.Success);
+        }
     }
 
     public async Task<bool> DeleteFeedsAsync(

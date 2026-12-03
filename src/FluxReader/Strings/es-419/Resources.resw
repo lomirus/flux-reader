@@ -152,4 +152,13 @@
   <data name="TrayOpen" xml:space="preserve"><value>Abrir FluxReader</value></data>
   <data name="TrayExit" xml:space="preserve"><value>Salir</value></data>
   <data name="FeedCatchUpIncomplete" xml:space="preserve"><value>La sincronización del historial de la fuente sigue pendiente.</value></data>
+  <data name="OpenAllInBrowser" xml:space="preserve"><value>Abrir todos los artículos en el navegador</value></data>
+  <data name="Open" xml:space="preserve"><value>Abrir</value></data>
+  <data name="OpenAllInBrowserConfirmTitle" xml:space="preserve"><value>¿Abrir {0} enlaces en el navegador?</value></data>
+  <data name="OpenAllInBrowserConfirmMessage" xml:space="preserve"><value>Esto abrirá {0} enlaces de artículos de la lista actual en tu navegador predeterminado.</value></data>
+  <data name="NoArticleLinksAvailable" xml:space="preserve"><value>No hay enlaces de artículos disponibles para abrir en la lista actual.</value></data>
+  <data name="OpenArticleLinksFailed" xml:space="preserve"><value>No se pudieron abrir los enlaces de los artículos en el navegador.</value></data>
+  <data name="OpenedArticleLinksOne" xml:space="preserve"><value>Se abrió {0} enlace de artículo en el navegador.</value></data>
+  <data name="OpenedArticleLinksOther" xml:space="preserve"><value>Se abrieron {0} enlaces de artículos en el navegador.</value></data>
+  <data name="OpenedArticleLinksPartial" xml:space="preserve"><value>Se abrieron {0} de {1} enlaces de artículos en el navegador.</value></data>
 </root>
