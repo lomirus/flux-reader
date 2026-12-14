@@ -161,7 +161,6 @@ public sealed class RssRepository
                     ETag = ReadNullableString(reader, 8),
                     LastModifiedAt = ReadDate(reader, 9),
                     SyncState = syncState,
-                    LastRefreshError = syncState is { CatchUpPending: true } ? _localization.GetString("FeedCatchUpIncomplete") : null,
                     UnreadCount = reader.GetInt32(11)
                 });
             }
@@ -450,6 +449,62 @@ public sealed class RssRepository
             }
 
             return existing;
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    public async Task<bool> HasExistingArticleExternalIdAsync(
+        long feedId,
+        IReadOnlyCollection<string> externalIds,
+        DateTimeOffset insertedBefore,
+        CancellationToken cancellationToken = default)
+    {
+        var normalizedIds = externalIds
+            .Where(id => !string.IsNullOrEmpty(id))
+            .Distinct(StringComparer.Ordinal)
+            .ToArray();
+        if (normalizedIds.Length == 0)
+        {
+            return false;
+        }
+
+        var cutoff = FormatDate(insertedBefore);
+        await _gate.WaitAsync(cancellationToken);
+        try
+        {
+            await using var connection = await OpenConnectionAsync(cancellationToken);
+            foreach (var batch in normalizedIds.Chunk(500))
+            {
+                await using var command = connection.CreateCommand();
+                var parameterNames = new string[batch.Length];
+                for (var index = 0; index < batch.Length; index++)
+                {
+                    var parameterName = $"$ext_id_{index}";
+                    parameterNames[index] = parameterName;
+                    command.Parameters.AddWithValue(parameterName, batch[index]);
+                }
+
+                command.CommandText = $"""
+                    SELECT 1
+                    FROM articles
+                    WHERE feed_id = $feed_id
+                      AND inserted_utc < $inserted_before
+                      AND external_id IN ({string.Join(", ", parameterNames)})
+                    LIMIT 1;
+                    """;
+                command.Parameters.AddWithValue("$feed_id", feedId);
+                command.Parameters.AddWithValue("$inserted_before", cutoff);
+
+                if (await command.ExecuteScalarAsync(cancellationToken) is not null)
+                {
+                    return true;
+                }
+            }
+
+            return false;
         }
         finally
         {
@@ -977,7 +1032,8 @@ public sealed class RssRepository
         command.Parameters.AddWithValue("$group_id", groupId is null ? DBNull.Value : groupId.Value);
     }
 
-    private static string FormatDate(DateTimeOffset value) => value.ToString("O", CultureInfo.InvariantCulture);
+    private static string FormatDate(DateTimeOffset value) =>
+        value.ToUniversalTime().ToString("O", CultureInfo.InvariantCulture);
 
     private static object FormatNullableDate(DateTimeOffset? value) =>
         value is null ? DBNull.Value : FormatDate(value.Value);

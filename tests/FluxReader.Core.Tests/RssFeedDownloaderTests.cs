@@ -30,8 +30,9 @@ public sealed class RssFeedDownloaderTests
 
         CollectionAssert.AreEqual(new[] { "/feed", "/feed?page=2", "/feed?page=3" }, requests);
         CollectionAssert.AreEqual(new[] { "newest", "shared", "missed" }, result.Feed!.Articles.Select(article => article.ExternalId).ToArray());
-        Assert.IsTrue(result.SyncState!.CatchUpPending);
-        Assert.AreEqual("checkpoint", result.SyncState.LatestEntryId);
+        Assert.IsTrue(result.CatchUpIncomplete);
+        Assert.IsFalse(result.SyncState!.CatchUpPending);
+        Assert.AreEqual("newest", result.SyncState.LatestEntryId);
     }
 
     [TestMethod]
@@ -147,32 +148,207 @@ public sealed class RssFeedDownloaderTests
 
         var partial = await downloader.DownloadAsync(FeedUri, null, null, new FeedSyncState(LatestEntryId: "checkpoint"));
         CollectionAssert.AreEqual(Enumerable.Range(1, 10).ToArray(), requestedPages);
+        Assert.IsFalse(partial.CatchUpIncomplete);
         Assert.IsTrue(partial.SyncState!.CatchUpPending);
+        Assert.IsNotNull(partial.SyncState.CatchUpStartedAt);
         Assert.AreEqual("checkpoint", partial.SyncState.LatestEntryId);
 
         requestedPages.Clear();
         var complete = await downloader.DownloadAsync(FeedUri, null, null, partial.SyncState);
         CollectionAssert.AreEqual(Enumerable.Range(1, 11).ToArray(), requestedPages);
+        Assert.IsFalse(complete.CatchUpIncomplete);
         Assert.IsFalse(complete.SyncState!.CatchUpPending);
+        Assert.IsNull(complete.SyncState.CatchUpStartedAt);
         Assert.AreEqual("entry-1", complete.SyncState.LatestEntryId);
     }
 
     [TestMethod]
-    public async Task DownloadAsync_RefreshesHeadWithoutRepeatingAnExhaustedCatchUp()
+    public async Task DownloadAsync_ReconnectsUsingKnownArticleHistoryCutoffAcrossCatchUpPasses()
+    {
+        var requestedPages = new List<int>();
+        var insertedArticles = new Dictionary<string, DateTimeOffset>(StringComparer.Ordinal)
+        {
+            ["older-db-entry"] = DateTimeOffset.UtcNow.AddHours(-1)
+        };
+        using var client = new HttpClient(new FeedHandler(request =>
+        {
+            var query = request.RequestUri!.Query;
+            var page = query.Length == 0 ? 1 : int.Parse(query.AsSpan("?page=".Length), System.Globalization.CultureInfo.InvariantCulture);
+            requestedPages.Add(page);
+            return Rss($"<atom:link rel='next' href='?page={page + 1}'/>", page == 12 ? "older-db-entry" : $"entry-{page}");
+        }));
+        var downloader = new RssFeedDownloader(client, new RssFeedParser(key => key.ToString()));
+        Task<bool> HasKnownArticleAsync(IReadOnlyCollection<string> ids, DateTimeOffset insertedBefore, CancellationToken _) =>
+            Task.FromResult(ids.Any(id => insertedArticles.TryGetValue(id, out var insertedAt) && insertedAt < insertedBefore));
+
+        var partial = await downloader.DownloadAsync(
+            FeedUri,
+            null,
+            null,
+            new FeedSyncState(LatestEntryId: "deleted-checkpoint", CheckpointEntryIds: ["deleted-checkpoint"]),
+            HasKnownArticleAsync);
+
+        CollectionAssert.AreEqual(Enumerable.Range(1, 10).ToArray(), requestedPages);
+        Assert.IsFalse(partial.CatchUpIncomplete);
+        Assert.IsTrue(partial.SyncState!.CatchUpPending);
+        Assert.IsNotNull(partial.SyncState.CatchUpStartedAt);
+
+        // Simulate Pass 1 committing pages 1..10 after CatchUpStartedAt.
+        var committedAt = partial.SyncState.CatchUpStartedAt.Value.AddSeconds(1);
+        foreach (var article in partial.Feed!.Articles)
+        {
+            insertedArticles[article.ExternalId] = committedAt;
+        }
+
+        requestedPages.Clear();
+        var complete = await downloader.DownloadAsync(
+            FeedUri,
+            null,
+            null,
+            partial.SyncState,
+            HasKnownArticleAsync);
+
+        CollectionAssert.AreEqual(Enumerable.Range(1, 12).ToArray(), requestedPages);
+        Assert.IsFalse(complete.CatchUpIncomplete);
+        Assert.IsFalse(complete.SyncState!.CatchUpPending);
+        Assert.IsNull(complete.SyncState.CatchUpStartedAt);
+        Assert.AreEqual("entry-1", complete.SyncState.LatestEntryId);
+    }
+
+    [TestMethod]
+    public async Task DownloadAsync_ReconnectsWhenLatestEntryWasDeleted()
+    {
+        var requests = new List<string>();
+        var refreshCount = 0;
+        using var client = new HttpClient(new FeedHandler(request =>
+        {
+            requests.Add(request.RequestUri!.PathAndQuery);
+            return refreshCount == 1
+                ? Rss("<atom:link rel='next' href='?page=2'/>", "deleted-top", "retained")
+                : Rss("<atom:link rel='next' href='?page=2'/>", "newest", "retained");
+        }));
+        var downloader = new RssFeedDownloader(client, new RssFeedParser(key => key.ToString()));
+
+        refreshCount = 1;
+        var initial = await downloader.DownloadAsync(FeedUri, null, null);
+        Assert.AreEqual("deleted-top", initial.SyncState!.LatestEntryId);
+        CollectionAssert.AreEqual(new[] { "deleted-top", "retained" }, initial.SyncState.CheckpointEntryIds!.ToArray());
+
+        requests.Clear();
+        refreshCount = 2;
+        var refreshed = await downloader.DownloadAsync(FeedUri, null, null, initial.SyncState);
+
+        CollectionAssert.AreEqual(new[] { "/feed" }, requests);
+        Assert.IsFalse(refreshed.CatchUpIncomplete);
+        Assert.IsFalse(refreshed.SyncState!.CatchUpPending);
+        Assert.AreEqual("newest", refreshed.SyncState.LatestEntryId);
+        CollectionAssert.AreEqual(new[] { "newest", "retained" }, refreshed.SyncState.CheckpointEntryIds!.ToArray());
+    }
+
+    [TestMethod]
+    public async Task DownloadAsync_AdvancesCheckpointAfterExhaustingMaximumPageBudgetAndResumesCatchUp()
+    {
+        var requestedPages = new List<int>();
+        var mode = 1;
+        using var client = new HttpClient(new FeedHandler(request =>
+        {
+            var query = request.RequestUri!.Query;
+            var page = query.Length == 0 ? 1 : int.Parse(query.AsSpan("?page=".Length), System.Globalization.CultureInfo.InvariantCulture);
+            requestedPages.Add(page);
+            if (mode == 1)
+            {
+                return Rss($"<atom:link rel='next' href='?page={page + 1}'/>", $"old-{page}");
+            }
+
+            return page switch
+            {
+                1 => Rss("<atom:link rel='next' href='?page=2'/>", "fresh-1"),
+                _ => Rss("<atom:link rel='next' href='?page=3'/>", "fresh-2", "old-1")
+            };
+        }));
+        var downloader = new RssFeedDownloader(client, new RssFeedParser(key => key.ToString()));
+        var exhaustedState = new FeedSyncState(LatestEntryId: "vanished", CatchUpPending: true, PageBudget: 80);
+
+        var exhausted = await downloader.DownloadAsync(FeedUri, null, null, exhaustedState);
+
+        CollectionAssert.AreEqual(Enumerable.Range(1, 80).ToArray(), requestedPages);
+        Assert.IsTrue(exhausted.CatchUpIncomplete);
+        Assert.IsFalse(exhausted.SyncState!.CatchUpPending);
+        Assert.AreEqual(0, exhausted.SyncState.PageBudget);
+        Assert.AreEqual("old-1", exhausted.SyncState.LatestEntryId);
+
+        requestedPages.Clear();
+        mode = 2;
+        var nextRefresh = await downloader.DownloadAsync(FeedUri, null, null, exhausted.SyncState);
+
+        CollectionAssert.AreEqual(new[] { 1, 2 }, requestedPages);
+        Assert.IsFalse(nextRefresh.CatchUpIncomplete);
+        Assert.IsFalse(nextRefresh.SyncState!.CatchUpPending);
+        Assert.AreEqual("fresh-1", nextRefresh.SyncState.LatestEntryId);
+        CollectionAssert.AreEqual(new[] { "fresh-1", "fresh-2", "old-1" }, nextRefresh.Feed!.Articles.Select(article => article.ExternalId).ToArray());
+    }
+
+    [TestMethod]
+    public async Task DownloadAsync_AdvancesCheckpointWhenReachingEndWithoutOldCheckpoint()
     {
         var requests = new List<string>();
         using var client = new HttpClient(new FeedHandler(request =>
         {
             requests.Add(request.RequestUri!.PathAndQuery);
-            return Rss("<atom:link rel='next' href='?page=2'/>", "newest");
+            return request.RequestUri.Query switch
+            {
+                "?page=2" => Rss(string.Empty, "page-2"),
+                _ => Rss("<atom:link rel='next' href='?page=2'/>", "page-1")
+            };
         }));
         var downloader = new RssFeedDownloader(client, new RssFeedParser(key => key.ToString()));
-        var state = new FeedSyncState(LatestEntryId: "checkpoint", CatchUpPending: true, PageBudget: 80, PageLimitReached: true);
 
-        var result = await downloader.DownloadAsync(FeedUri, null, null, state);
+        var result = await downloader.DownloadAsync(FeedUri, null, null, new FeedSyncState(LatestEntryId: "vanished"));
 
-        CollectionAssert.AreEqual(new[] { "/feed" }, requests);
-        Assert.AreEqual(state, result.SyncState);
+        CollectionAssert.AreEqual(new[] { "/feed", "/feed?page=2" }, requests);
+        Assert.IsTrue(result.CatchUpIncomplete);
+        Assert.IsFalse(result.SyncState!.CatchUpPending);
+        Assert.AreEqual("page-1", result.SyncState.LatestEntryId);
+    }
+
+    [TestMethod]
+    public async Task DownloadAsync_AdvancesArchiveStateWhenPreviousArchiveIsMissing()
+    {
+        var requestedPaths = new List<string>();
+        using var client = new HttpClient(new FeedHandler(request =>
+        {
+            var path = request.RequestUri!.AbsolutePath;
+            requestedPaths.Add(path);
+            if (path == "/history/2026-02.atom")
+            {
+                return Rss("<atom:link rel='prev-archive' href='2026-01.atom'/>", "feb");
+            }
+
+            if (path == "/history/2026-01.atom")
+            {
+                return Rss(string.Empty, "jan");
+            }
+
+            return new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new StringContent("""
+                    <feed xmlns="http://www.w3.org/2005/Atom" xml:base="/history/">
+                      <title>Example</title>
+                      <link rel="prev-archive" href="2026-02.atom" />
+                      <entry><id>mar</id><title>Mar</title></entry>
+                    </feed>
+                    """)
+            };
+        }));
+        var downloader = new RssFeedDownloader(client, new RssFeedParser(key => key.ToString()));
+        var previous = new FeedSyncState(LatestArchiveUri: new Uri(FeedUri, "/history/2025-11.atom"));
+
+        var result = await downloader.DownloadAsync(FeedUri, null, null, previous);
+
+        CollectionAssert.AreEqual(new[] { "/feed", "/history/2026-02.atom", "/history/2026-01.atom" }, requestedPaths);
+        Assert.IsTrue(result.CatchUpIncomplete);
+        Assert.IsFalse(result.SyncState!.CatchUpPending);
+        Assert.AreEqual(new Uri(FeedUri, "/history/2026-02.atom"), result.SyncState.LatestArchiveUri);
     }
 
     [TestMethod]

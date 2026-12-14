@@ -13,16 +13,20 @@ namespace FluxReader.ViewModels;
 
 public sealed partial class MainViewModel : ObservableObject
 {
+    private const int MaximumAutoCatchUpPasses = 4;
     private readonly LocalizationService _localization;
     private readonly NotificationService _notifications;
     private readonly RssRefreshService _refreshService;
     private readonly RssRepository _repository;
     private readonly Dictionary<long, string> _feedRefreshErrors = [];
     private readonly Dictionary<long, long> _feedRefreshVersions = [];
+    private readonly Dictionary<long, int> _catchUpContinuationPasses = [];
+    private readonly HashSet<long> _queuedCatchUpFeedIds = [];
     private readonly HashSet<long> _selectedFeedIds = [];
     private readonly DeferredRefreshCoordinator _refreshCoordinator = new();
     private readonly List<DeferredRefreshBatch> _pendingRefreshBatches = [];
     private readonly SemaphoreSlim _pendingApplyLock = new(1, 1);
+    private Task? _catchUpContinuationTask;
     private long _articleLoadVersion;
     private long _navigationSelectionVersion;
     private long _nextFeedRefreshVersion;
@@ -260,6 +264,11 @@ public sealed partial class MainViewModel : ObservableObject
 
             await ReloadFeedsAsync([feed.Id], null, cancellationToken);
             await ReloadArticlesAsync(cancellationToken);
+            if (refreshError is null && feed.SyncState is { CatchUpPending: true })
+            {
+                ScheduleCatchUpContinuation([feed.Id]);
+            }
+
             var status = _localization.Format("SubscribedToFeed", feed.Title);
             if (refreshError is not null)
             {
@@ -1823,7 +1832,197 @@ public sealed partial class MainViewModel : ObservableObject
             cancellationToken,
             preserveNavigationItems: true);
         await ReloadArticlesAsync(cancellationToken, preserveSelectedArticle: true);
+        var pendingCatchUpFeedIds = outcomes
+            .Where(outcome => outcome.Error is null && outcome.Result is { HasPendingCatchUp: true })
+            .Select(outcome => outcome.Feed.Id)
+            .ToArray();
+        if (pendingCatchUpFeedIds.Length > 0)
+        {
+            ScheduleCatchUpContinuation(pendingCatchUpFeedIds);
+        }
+
         return outcomes;
+    }
+
+    private void ScheduleCatchUpContinuation(IEnumerable<long> feedIds)
+    {
+        var anyQueued = false;
+        foreach (var feedId in feedIds)
+        {
+            _catchUpContinuationPasses[feedId] = 0;
+            _queuedCatchUpFeedIds.Add(feedId);
+            anyQueued = true;
+        }
+
+        if (anyQueued && (_catchUpContinuationTask is null || _catchUpContinuationTask.IsCompleted))
+        {
+            _catchUpContinuationTask = RunCatchUpContinuationLoopAsync();
+        }
+    }
+
+    private async Task RunCatchUpContinuationLoopAsync()
+    {
+        try
+        {
+            while (_queuedCatchUpFeedIds.Count > 0)
+            {
+                if (IsBusy || _isApplyingPendingUpdates)
+                {
+                    await Task.Delay(500);
+                    continue;
+                }
+
+                var feedIds = _queuedCatchUpFeedIds.ToArray();
+                _queuedCatchUpFeedIds.Clear();
+
+                var targets = new List<(Feed Feed, long RefreshVersion)>();
+                foreach (var feedId in feedIds)
+                {
+                    var feed = Feeds.FirstOrDefault(item => item.Id == feedId);
+                    if (feed is null || feed.SyncState is not { CatchUpPending: true })
+                    {
+                        _catchUpContinuationPasses.Remove(feedId);
+                        continue;
+                    }
+
+                    var pass = _catchUpContinuationPasses.GetValueOrDefault(feedId);
+                    if (pass >= MaximumAutoCatchUpPasses)
+                    {
+                        _catchUpContinuationPasses.Remove(feedId);
+                        continue;
+                    }
+
+                    _catchUpContinuationPasses[feedId] = pass + 1;
+                    targets.Add((feed, _feedRefreshVersions.GetValueOrDefault(feedId)));
+                }
+
+                if (targets.Count == 0)
+                {
+                    break;
+                }
+
+                var outcomes = await TaskConcurrency.WhenAllAsync(
+                    targets,
+                    RefreshConcurrencyLimit,
+                    (target, token) => ContinueFeedCatchUpAsync(target.Feed, target.RefreshVersion, token),
+                    CancellationToken.None);
+
+                var anyCommitted = false;
+                var insertedCount = 0;
+                var failures = new List<StatusNotificationDetail>();
+                foreach (var outcome in outcomes)
+                {
+                    if (outcome is null)
+                    {
+                        continue;
+                    }
+
+                    anyCommitted = true;
+                    insertedCount += outcome.Result?.NewArticles.Count ?? 0;
+                    UpdateFeedRefreshError(outcome);
+                    ApplyCompletedFeedToUi(outcome);
+                    if (outcome.Error is not null)
+                    {
+                        _catchUpContinuationPasses.Remove(outcome.Feed.Id);
+                        failures.Add(new StatusNotificationDetail(
+                            outcome.Feed.Title,
+                            GetRefreshErrorMessage(outcome.Error)));
+                    }
+                    else if (outcome.Result is { HasPendingCatchUp: true })
+                    {
+                        _queuedCatchUpFeedIds.Add(outcome.Feed.Id);
+                    }
+                    else
+                    {
+                        _catchUpContinuationPasses.Remove(outcome.Feed.Id);
+                    }
+                }
+
+                if (anyCommitted)
+                {
+                    while (IsBusy || _isApplyingPendingUpdates)
+                    {
+                        await Task.Delay(500);
+                    }
+
+                    var selectedFeedIds = _selectedFeedIds.ToArray();
+                    var selectedGroupId = SelectedGroup?.Id;
+                    await ReloadFeedsAsync(
+                        selectedFeedIds,
+                        selectedGroupId,
+                        CancellationToken.None,
+                        preserveNavigationItems: true);
+                    await ReloadArticlesAsync(CancellationToken.None, preserveSelectedArticle: true);
+
+                    DiagnosticLog.Information(
+                        "refresh.catchup_continuation_completed",
+                        new
+                        {
+                            feedCount = targets.Count,
+                            newArticleCount = insertedCount,
+                            failureCount = failures.Count,
+                            remainingCount = _queuedCatchUpFeedIds.Count
+                        });
+                }
+
+                if (failures.Count > 0)
+                {
+                    ShowRefreshCompletionStatus(failures.Count, newArticleCount: insertedCount, failures);
+                }
+            }
+        }
+        catch (Exception exception)
+        {
+            DiagnosticLog.Error("refresh.catchup_continuation_loop_failed", exception);
+        }
+    }
+
+    private async Task<FeedRefreshOutcome?> ContinueFeedCatchUpAsync(
+        Feed feed,
+        long expectedRefreshVersion,
+        CancellationToken cancellationToken)
+    {
+        var snapshot = FeedRefreshSnapshot.FromFeed(feed);
+        try
+        {
+            var update = await _refreshService.DownloadFeedUpdateAsync(snapshot, cancellationToken);
+            var currentFeed = Feeds.FirstOrDefault(item => item.Id == snapshot.FeedId);
+            if (currentFeed is null ||
+                !string.Equals(currentFeed.Url, snapshot.Url, StringComparison.Ordinal) ||
+                _feedRefreshVersions.GetValueOrDefault(snapshot.FeedId) > expectedRefreshVersion)
+            {
+                return null;
+            }
+
+            var result = await _refreshService.CommitDownloadedFeedUpdateAsync(
+                update,
+                verifyPreviousRefresh: true,
+                cancellationToken);
+            return new FeedRefreshOutcome(currentFeed, result, result.OlderPagesError);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            return null;
+        }
+        catch (Exception exception)
+        {
+            DiagnosticLog.Error(
+                "refresh.catchup_continuation_failed",
+                exception,
+                new
+                {
+                    feedId = snapshot.FeedId,
+                    feedHost = HttpUri.TryCreate(snapshot.Url)?.Host
+                });
+            var currentFeed = Feeds.FirstOrDefault(item => item.Id == snapshot.FeedId);
+            if (currentFeed is null ||
+                _feedRefreshVersions.GetValueOrDefault(snapshot.FeedId) > expectedRefreshVersion)
+            {
+                return null;
+            }
+
+            return new FeedRefreshOutcome(currentFeed, null, exception);
+        }
     }
 
     private async Task<FeedRefreshOutcome> RefreshFeedCoreAndApplyAsync(
@@ -2335,6 +2534,7 @@ public sealed partial class MainViewModel : ObservableObject
                 var insertedArticleIds = new HashSet<long>();
                 var newArticlesByFeed = new Dictionary<long, (string IconUrl, List<InsertedArticle> Articles)>();
                 var finalFeedErrors = new Dictionary<long, (string FeedTitle, Exception? Error)>();
+                var pendingCatchUpFeedIds = new HashSet<long>();
                 var appliedFeedCount = 0;
 
                 foreach (var batch in batches)
@@ -2383,6 +2583,14 @@ public sealed partial class MainViewModel : ObservableObject
                                 var effectiveError = outcome.Error ?? result.OlderPagesError;
                                 UpdateFeedRefreshError(currentFeed.Id, effectiveError);
                                 finalFeedErrors[currentFeed.Id] = (currentFeed.Title, effectiveError);
+                                if (effectiveError is null && result.HasPendingCatchUp)
+                                {
+                                    pendingCatchUpFeedIds.Add(currentFeed.Id);
+                                }
+                                else
+                                {
+                                    pendingCatchUpFeedIds.Remove(currentFeed.Id);
+                                }
                             }
                             catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
                             {
@@ -2400,12 +2608,14 @@ public sealed partial class MainViewModel : ObservableObject
                                     });
                                 UpdateFeedRefreshError(currentFeed.Id, exception);
                                 finalFeedErrors[currentFeed.Id] = (currentFeed.Title, exception);
+                                pendingCatchUpFeedIds.Remove(currentFeed.Id);
                             }
                         }
                         else
                         {
                             UpdateFeedRefreshError(currentFeed.Id, outcome.Error);
                             finalFeedErrors[currentFeed.Id] = (currentFeed.Title, outcome.Error);
+                            pendingCatchUpFeedIds.Remove(currentFeed.Id);
                         }
                     }
                 }
@@ -2425,6 +2635,11 @@ public sealed partial class MainViewModel : ObservableObject
                 if (reloadArticles)
                 {
                     await ReloadArticlesAsync(cancellationToken, preserveSelectedArticle: true);
+                }
+
+                if (pendingCatchUpFeedIds.Count > 0)
+                {
+                    ScheduleCatchUpContinuation(pendingCatchUpFeedIds);
                 }
 
                 foreach (var (_, (iconUrl, articles)) in newArticlesByFeed)

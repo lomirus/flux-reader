@@ -57,7 +57,7 @@ public sealed class RssRefreshService : IDisposable
         CancellationToken cancellationToken = default)
     {
         EnsureSupportedUri(feedUri);
-        var download = await DownloadAsync(feedUri, null, null, null, null, null, cancellationToken);
+        var download = await DownloadAsync(feedId: null, feedUri, null, null, null, null, null, cancellationToken);
         if (download.ParsedFeed is null)
         {
             throw new InvalidOperationException(_localization.GetString("EmptyFeedResponse"));
@@ -87,6 +87,7 @@ public sealed class RssRefreshService : IDisposable
     {
         var feedUri = new Uri(snapshot.Url);
         var download = await DownloadAsync(
+            snapshot.FeedId,
             feedUri,
             snapshot.ETag,
             snapshot.LastModifiedAt,
@@ -140,7 +141,8 @@ public sealed class RssRefreshService : IDisposable
             return new FeedRefreshResult(
                 update.IconUrl,
                 Array.Empty<InsertedArticle>(),
-                update.OlderPagesError);
+                update.OlderPagesError,
+                HasPendingCatchUp: update.OlderPagesError is null && update.SyncState is { CatchUpPending: true });
         }
 
         var parsedFeed = update.ParsedFeed
@@ -160,12 +162,14 @@ public sealed class RssRefreshService : IDisposable
         return new FeedRefreshResult(
             update.IconUrl,
             insertedArticles,
-            update.OlderPagesError);
+            update.OlderPagesError,
+            HasPendingCatchUp: update.OlderPagesError is null && update.SyncState is { CatchUpPending: true });
     }
 
     public void Dispose() => _httpClient.Dispose();
 
     private async Task<FeedDownload> DownloadAsync(
+        long? feedId,
         Uri uri,
         string? etag,
         DateTimeOffset? lastModifiedAt,
@@ -174,7 +178,18 @@ public sealed class RssRefreshService : IDisposable
         FeedSyncState? syncState,
         CancellationToken cancellationToken)
     {
-        var download = await _feedDownloader.DownloadAsync(uri, etag, lastModifiedAt, syncState, cancellationToken);
+        Func<IReadOnlyCollection<string>, DateTimeOffset, CancellationToken, Task<bool>>? hasKnownArticleAsync =
+            feedId is { } id
+                ? (externalIds, insertedBefore, token) =>
+                    _repository.HasExistingArticleExternalIdAsync(id, externalIds, insertedBefore, token)
+                : null;
+        var download = await _feedDownloader.DownloadAsync(
+            uri,
+            etag,
+            lastModifiedAt,
+            syncState,
+            hasKnownArticleAsync,
+            cancellationToken);
         if (download.Feed is not { } parsedFeed)
         {
             var notModifiedIconUri = await ResolveFeedIconAsync(
@@ -197,7 +212,7 @@ public sealed class RssRefreshService : IDisposable
             cancellationToken);
         parsedFeed = parsedFeed with { IconUri = iconUri, Articles = articles };
         var olderPagesError = download.OlderPagesError;
-        if (olderPagesError is null && download.SyncState is { CatchUpPending: true })
+        if (olderPagesError is null && download.CatchUpIncomplete)
         {
             olderPagesError = new InvalidOperationException(_localization.GetString("FeedCatchUpIncomplete"));
         }
@@ -400,4 +415,5 @@ public sealed record DownloadedFeedUpdate(
 public sealed record FeedRefreshResult(
     string FeedIconUrl,
     IReadOnlyList<InsertedArticle> NewArticles,
-    Exception? OlderPagesError = null);
+    Exception? OlderPagesError = null,
+    bool HasPendingCatchUp = false);
