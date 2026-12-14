@@ -35,9 +35,11 @@ public sealed class RssRefreshService : IDisposable
             _ => throw new ArgumentOutOfRangeException(nameof(key), key, null)
         }));
         (_httpClient, _timeoutHandler) = HttpClientHelper.CreateClient(proxy);
+        _httpClient.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/feed+json"));
         _httpClient.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/atom+xml"));
         _httpClient.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/rss+xml"));
         _httpClient.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/xml", 0.9));
+        _httpClient.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("application/json", 0.8));
         _httpClient.DefaultRequestHeaders.Accept.Add(new MediaTypeWithQualityHeaderValue("text/xml", 0.8));
         _feedDownloader = new RssFeedDownloader(_httpClient, parser);
         _iconCache = new FeedIconCache(_httpClient, iconCacheDirectory);
@@ -189,7 +191,11 @@ public sealed class RssRefreshService : IDisposable
             existingIconUri,
             siteUri,
             cancellationToken);
-        parsedFeed = parsedFeed with { IconUri = iconUri };
+        var articles = await ResolveArticleAuthorAvatarsAsync(
+            parsedFeed.Articles,
+            siteUri,
+            cancellationToken);
+        parsedFeed = parsedFeed with { IconUri = iconUri, Articles = articles };
         var olderPagesError = download.OlderPagesError;
         if (olderPagesError is null && download.SyncState is { CatchUpPending: true })
         {
@@ -270,6 +276,35 @@ public sealed class RssRefreshService : IDisposable
         }
 
         return await TryCacheIconAsync(defaultIconUri, siteUri, cancellationToken);
+    }
+
+    private async Task<IReadOnlyList<ParsedArticle>> ResolveArticleAuthorAvatarsAsync(
+        IReadOnlyList<ParsedArticle> articles,
+        Uri siteUri,
+        CancellationToken cancellationToken)
+    {
+        var distinctAvatarUris = articles
+            .Select(article => article.AuthorAvatarUri)
+            .OfType<Uri>()
+            .Distinct()
+            .ToArray();
+        if (distinctAvatarUris.Length == 0)
+        {
+            return articles;
+        }
+
+        var cachedPairs = await TaskConcurrency.WhenAllAsync(
+            distinctAvatarUris,
+            maximumConcurrency: 4,
+            async (avatarUri, ct) => (Source: avatarUri, Cached: await TryCacheIconAsync(avatarUri, siteUri, ct)),
+            cancellationToken);
+        var cacheMap = cachedPairs.ToDictionary(pair => pair.Source, pair => pair.Cached);
+
+        return articles
+            .Select(article => article.AuthorAvatarUri is { } avatarUri
+                ? article with { AuthorAvatarUri = cacheMap.GetValueOrDefault(avatarUri) }
+                : article)
+            .ToArray();
     }
 
     private async Task<Uri?> TryCacheIconAsync(

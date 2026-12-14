@@ -39,7 +39,7 @@
   <data name="LoadingArticle" xml:space="preserve"><value>Ładowanie artykułu…</value></data>
   <data name="OpenInBrowser" xml:space="preserve"><value>Otwórz w przeglądarce</value></data>
   <data name="MarkUnread" xml:space="preserve"><value>Oznacz jako nieprzeczytane</value></data>
-  <data name="FeedAddress" xml:space="preserve"><value>Adres RSS lub Atom</value></data>
+  <data name="FeedAddress" xml:space="preserve"><value>Adres RSS, Atom lub JSON Feed</value></data>
   <data name="EditFeed" xml:space="preserve"><value>Edytuj kanał</value></data>
   <data name="FeedName" xml:space="preserve"><value>Nazwa kanału</value></data>
   <data name="InvalidFeedName" xml:space="preserve"><value>Wprowadź nazwę kanału.</value></data>
@@ -113,7 +113,7 @@
   <data name="FeedAddressAlreadySubscribed" xml:space="preserve"><value>Ten adres jest już używany przez inny kanał.</value></data>
   <data name="SubscribedToFeed" xml:space="preserve"><value>Subskrybowano „{0}”.</value></data>
   <data name="AddFeedFailed" xml:space="preserve"><value>Nie udało się dodać kanału: {0}</value></data>
-  <data name="AddFeedFirst" xml:space="preserve"><value>Najpierw dodaj kanał RSS lub Atom.</value></data>
+  <data name="AddFeedFirst" xml:space="preserve"><value>Najpierw dodaj kanał RSS, Atom lub JSON Feed.</value></data>
   <data name="RefreshCompleteOne" xml:space="preserve"><value>Odświeżanie zakończone. Znaleziono {0} nowy artykuł.</value></data>
   <data name="RefreshCompleteOther" xml:space="preserve"><value>Odświeżanie zakończone. Nowe artykuły: {0}.</value></data>
   <data name="RefreshPartialFailureSummary" xml:space="preserve"><value>Nowe artykuły: {0}; kanały z problemem: {1}.</value></data>
@@ -130,8 +130,8 @@
   <data name="EmptyFeedResponse" xml:space="preserve"><value>Serwer kanału zwrócił pustą odpowiedź.</value></data>
   <data name="SubscriptionSaveFailed" xml:space="preserve"><value>Nie udało się zapisać kanału.</value></data>
   <data name="FeedContentEmpty" xml:space="preserve"><value>Zawartość kanału jest pusta.</value></data>
-  <data name="FeedParseFailed" xml:space="preserve"><value>Nie udało się przeanalizować tego kanału RSS lub Atom.</value></data>
-  <data name="InvalidFeedFormat" xml:space="preserve"><value>Ten adres nie prowadzi do prawidłowego kanału RSS lub Atom.</value></data>
+  <data name="FeedParseFailed" xml:space="preserve"><value>Nie udało się przeanalizować tego kanału RSS, Atom lub JSON Feed.</value></data>
+  <data name="InvalidFeedFormat" xml:space="preserve"><value>Ten adres nie prowadzi do prawidłowego kanału RSS, Atom lub JSON Feed.</value></data>
   <data name="MissingRssChannel" xml:space="preserve"><value>W kanale RSS brakuje elementu channel.</value></data>
   <data name="UntitledArticle" xml:space="preserve"><value>Artykuł bez tytułu</value></data>
   <data name="SubscriptionManagement" xml:space="preserve"><value>Zarządzanie subskrypcjami</value></data>

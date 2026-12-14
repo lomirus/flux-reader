@@ -56,7 +56,7 @@ Package versions are defined centrally in [`Directory.Packages.props`](../Direct
 
 ```text
 src/
-  FluxReader.Core/       RSS, Atom, and OPML parsing; content processing and search; no UI dependencies
+  FluxReader.Core/       RSS, Atom, JSON Feed, and OPML parsing; content processing and search; no UI dependencies
   FluxReader/            WinUI 3, MVVM, SQLite, refresh, notifications, and system tray
 installer/
   FluxReader.Installer/  WiX MSI embedded in Setup
@@ -74,7 +74,7 @@ Application data is stored in `%LOCALAPPDATA%\FluxReader`.
 | `reader.db` | Subscriptions, articles, and reading state |
 | `settings.json` | Theme, language, refresh interval, and pane widths |
 | `Logs\FluxReader-*.jsonl` | Recent session and crash diagnostics |
-| `feed-icons\`, `WebView2\` | Local feed icon cache and article-view data |
+| `feed-icons\`, `WebView2\` | Local feed icon and author avatar cache, plus article-view data |
 
 ## Unread indicator smoke test
 
@@ -87,7 +87,7 @@ The taskbar uses `ITaskbarList3.SetOverlayIcon` after `TaskbarButtonCreated`, be
 
 ## Content safety boundaries
 
-- RSS, Atom, and OPML parsing disables XML DTDs and external resolution and limits document size.
+- RSS, Atom, and OPML parsing disables XML DTDs and external resolution and limits document size; JSON Feed parsing validates the JSON Feed version and limits JSON nesting depth.
 - Article HTML is sanitized to remove scripts, forms, frames, embedded objects, and unsafe attributes. Only approved elements and HTTP(S) / `mailto:` links remain.
 - Article documents enforce `script-src 'none'` through CSP, and WebView2 blocks script resource requests. The script engine is enabled so host-injected animation callbacks can run; article scripts remain blocked. Developer tools and host objects are disabled. Web messages must match both the current host-issued document URL and render version. Article links always open in the system browser.
 - Article HTML is served from memory at `http://article.fluxreader.invalid/`, with a unique URL per render and `Cache-Control: no-store` on the HTML only. The stable origin allows WebView2's normal HTTP image cache to be reused across article switches and app restarts, subject to image server cache headers. HTTP preserves support for HTTP images and stylesheets without mixed-content upgrades. Requests to this virtual origin are intercepted locally; unknown and stale document URLs return 404. The document suppresses its virtual Referer; image requests use only the original article's origin under the image request policy.

@@ -175,6 +175,59 @@ public sealed class RssFeedDownloaderTests
         Assert.AreEqual(state, result.SyncState);
     }
 
+    [TestMethod]
+    public async Task DownloadAsync_FollowsJsonFeedNextUrlUntilCheckpoint()
+    {
+        var requests = new List<string>();
+        using var client = new HttpClient(new FeedHandler(request =>
+        {
+            requests.Add(request.RequestUri!.PathAndQuery);
+            return request.RequestUri.Query switch
+            {
+                "?format=json&offset=2" => new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent("""
+                        {
+                          "version": "https://jsonfeed.org/version/1.1",
+                          "title": "JSON Feed",
+                          "items": [
+                            { "id": "older", "title": "Older", "authors": [{ "name": "Bob", "avatar": "https://example.com/bob.jpg" }] },
+                            { "id": "checkpoint", "title": "Checkpoint" }
+                          ]
+                        }
+                        """)
+                },
+                _ => new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new StringContent("""
+                        {
+                          "version": "https://jsonfeed.org/version/1.1",
+                          "title": "JSON Feed",
+                          "next_url": "/feed?format=json&offset=2",
+                          "items": [
+                            { "id": "newest", "title": "Newest", "authors": [{ "name": "Alice", "avatar": "https://example.com/alice.jpg" }] }
+                          ]
+                        }
+                        """)
+                }
+            };
+        }));
+        var downloader = new RssFeedDownloader(client, new RssFeedParser(key => key.ToString()));
+
+        var result = await downloader.DownloadAsync(
+            new Uri("https://example.com/feed?format=json"),
+            null,
+            null,
+            new FeedSyncState(LatestEntryId: "checkpoint"));
+
+        CollectionAssert.AreEqual(new[] { "/feed?format=json", "/feed?format=json&offset=2" }, requests);
+        CollectionAssert.AreEqual(new[] { "newest", "older", "checkpoint" }, result.Feed!.Articles.Select(article => article.ExternalId).ToArray());
+        Assert.AreEqual(new Uri("https://example.com/alice.jpg"), result.Feed.Articles[0].AuthorAvatarUri);
+        Assert.AreEqual(new Uri("https://example.com/bob.jpg"), result.Feed.Articles[1].AuthorAvatarUri);
+        Assert.IsFalse(result.SyncState!.CatchUpPending);
+        Assert.AreEqual("newest", result.SyncState.LatestEntryId);
+    }
+
     private static HttpResponseMessage Rss(string links, params string[] ids)
     {
         var items = string.Concat(ids.Select(id => $"<item><guid>{id}</guid><title>{id}</title></item>"));

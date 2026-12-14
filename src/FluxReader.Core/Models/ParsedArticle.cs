@@ -7,4 +7,7 @@ public sealed record ParsedArticle(
     string Author,
     DateTimeOffset? PublishedAt,
     string Summary,
-    string Content);
+    string Content)
+{
+    public Uri? AuthorAvatarUri { get; init; }
+}

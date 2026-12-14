@@ -1,10 +1,9 @@
 using System.Collections.ObjectModel;
 using System.ComponentModel;
 using CommunityToolkit.Mvvm.ComponentModel;
+using FluxReader.Services;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Media;
-using Microsoft.UI.Xaml.Media.Imaging;
-using Windows.Storage;
 
 namespace FluxReader.Models;
 
@@ -196,48 +195,13 @@ public sealed partial class FeedNavigationItem : ObservableObject
     private async Task LoadIconSourceAsync(string? value)
     {
         var version = Interlocked.Increment(ref _iconLoadVersion);
-        var source = await CreateIconSourceAsync(value);
+        var source = await IconImageLoader.LoadAsync(value);
         if (version == Volatile.Read(ref _iconLoadVersion))
         {
             IconSource = source;
             IconFallbackVisibility = source is null
                 ? Visibility.Visible
                 : Visibility.Collapsed;
-        }
-    }
-
-    private static async Task<ImageSource?> CreateIconSourceAsync(string? value)
-    {
-        if (!Uri.TryCreate(value, UriKind.Absolute, out var uri) ||
-            !uri.IsFile ||
-            !File.Exists(uri.LocalPath))
-        {
-            return null;
-        }
-
-        try
-        {
-            var file = await StorageFile.GetFileFromPathAsync(uri.LocalPath);
-            using var stream = await file.OpenReadAsync();
-            if (Path.GetExtension(uri.LocalPath).Equals(".svg", StringComparison.OrdinalIgnoreCase))
-            {
-                var svgSource = new SvgImageSource();
-                var status = await svgSource.SetSourceAsync(stream);
-                return status == SvgImageSourceLoadStatus.Success ? svgSource : null;
-            }
-
-            var bitmapSource = new BitmapImage();
-            await bitmapSource.SetSourceAsync(stream);
-            return bitmapSource;
-        }
-        catch (Exception exception) when (exception is
-                                           ArgumentException or
-                                           FileNotFoundException or
-                                           IOException or
-                                           UnauthorizedAccessException or
-                                           System.Runtime.InteropServices.COMException)
-        {
-            return null;
         }
     }
 }

@@ -10,7 +10,7 @@ namespace FluxReader.Data;
 
 public sealed class RssRepository
 {
-    private const int CurrentSchemaVersion = 2;
+    private const int CurrentSchemaVersion = 3;
     private readonly string _connectionString;
     private readonly LocalizationService _localization;
     private readonly SemaphoreSlim _gate = new(1, 1);
@@ -66,9 +66,10 @@ public sealed class RssRepository
                     feed_id        INTEGER NOT NULL REFERENCES feeds(id) ON DELETE CASCADE,
                     external_id    TEXT NOT NULL,
                     title          TEXT NOT NULL,
-                    link           TEXT NOT NULL DEFAULT '',
-                    author         TEXT NOT NULL DEFAULT '',
-                    published_utc  TEXT NULL,
+                    link              TEXT NOT NULL DEFAULT '',
+                    author            TEXT NOT NULL DEFAULT '',
+                    author_avatar_url TEXT NOT NULL DEFAULT '',
+                    published_utc     TEXT NULL,
                     summary        TEXT NOT NULL DEFAULT '',
                     content        TEXT NOT NULL DEFAULT '',
                     is_read        INTEGER NOT NULL DEFAULT 0,
@@ -204,7 +205,7 @@ public sealed class RssRepository
             command.CommandText = trimmedSearchQuery is null
                 ? $"""
                     SELECT a.id, a.feed_id, a.external_id, f.title, a.title, a.link,
-                           a.author, a.published_utc, a.summary, a.content,
+                           a.author, a.author_avatar_url, a.published_utc, a.summary, a.content,
                            a.is_read
                     FROM articles a
                     INNER JOIN feeds f ON f.id = a.feed_id
@@ -219,7 +220,7 @@ public sealed class RssRepository
                 : $"""
                     WITH ranked AS MATERIALIZED (
                         SELECT a.id, a.feed_id, a.external_id, f.title AS feed_title, a.title, a.link,
-                               a.author, a.published_utc, a.summary, a.content,
+                               a.author, a.author_avatar_url, a.published_utc, a.summary, a.content,
                                a.is_read, a.inserted_utc,
                                article_search_rank(a.title, a.summary, a.content, $search_query) AS search_rank
                         FROM articles a
@@ -230,7 +231,7 @@ public sealed class RssRepository
                           AND ($filter <> 1 OR a.is_read = 0)
                     )
                     SELECT id, feed_id, external_id, feed_title, title, link,
-                           author, published_utc, summary, content, is_read
+                           author, author_avatar_url, published_utc, summary, content, is_read
                     FROM ranked
                     WHERE search_rank >= 0
                     ORDER BY search_rank,
@@ -271,7 +272,7 @@ public sealed class RssRepository
             await using var command = connection.CreateCommand();
             command.CommandText = """
                 SELECT a.id, a.feed_id, a.external_id, f.title, a.title, a.link,
-                       a.author, a.published_utc, a.summary, a.content,
+                       a.author, a.author_avatar_url, a.published_utc, a.summary, a.content,
                        a.is_read
                 FROM articles a
                 INNER JOIN feeds f ON f.id = a.feed_id
@@ -836,19 +837,21 @@ public sealed class RssRepository
             command.Transaction = transaction;
             command.CommandText = """
                 INSERT INTO articles (
-                    feed_id, external_id, title, link, author, published_utc,
+                    feed_id, external_id, title, link, author, author_avatar_url, published_utc,
                     summary, content, inserted_utc)
                 VALUES (
-                    $feed_id, $external_id, $title, $link, $author, $published,
+                    $feed_id, $external_id, $title, $link, $author, $author_avatar_url, $published,
                     $summary, $content, $inserted)
                 ON CONFLICT(feed_id, external_id) DO NOTHING
                 RETURNING id;
                 """;
+            var authorAvatarUrl = article.AuthorAvatarUri?.AbsoluteUri ?? string.Empty;
             command.Parameters.AddWithValue("$feed_id", feedId);
             command.Parameters.AddWithValue("$external_id", article.ExternalId);
             command.Parameters.AddWithValue("$title", article.Title);
             command.Parameters.AddWithValue("$link", article.Link?.AbsoluteUri ?? string.Empty);
             command.Parameters.AddWithValue("$author", article.Author);
+            command.Parameters.AddWithValue("$author_avatar_url", authorAvatarUrl);
             command.Parameters.AddWithValue("$published", FormatNullableDate(article.PublishedAt));
             command.Parameters.AddWithValue("$summary", article.Summary);
             command.Parameters.AddWithValue("$content", article.Content);
@@ -867,6 +870,10 @@ public sealed class RssRepository
                     title = $title,
                     link = $link,
                     author = $author,
+                    author_avatar_url = CASE
+                        WHEN $author_avatar_url <> '' THEN $author_avatar_url
+                        ELSE author_avatar_url
+                    END,
                     published_utc = $published,
                     summary = $summary,
                     content = $content
@@ -877,6 +884,7 @@ public sealed class RssRepository
             updateCommand.Parameters.AddWithValue("$title", article.Title);
             updateCommand.Parameters.AddWithValue("$link", article.Link?.AbsoluteUri ?? string.Empty);
             updateCommand.Parameters.AddWithValue("$author", article.Author);
+            updateCommand.Parameters.AddWithValue("$author_avatar_url", authorAvatarUrl);
             updateCommand.Parameters.AddWithValue("$published", FormatNullableDate(article.PublishedAt));
             updateCommand.Parameters.AddWithValue("$summary", article.Summary);
             updateCommand.Parameters.AddWithValue("$content", article.Content);
@@ -910,6 +918,13 @@ public sealed class RssRepository
             await command.ExecuteNonQueryAsync(cancellationToken);
         }
 
+        command.CommandText = "SELECT 1 FROM pragma_table_info('articles') WHERE name = 'author_avatar_url';";
+        if (await command.ExecuteScalarAsync(cancellationToken) is null)
+        {
+            command.CommandText = "ALTER TABLE articles ADD COLUMN author_avatar_url TEXT NOT NULL DEFAULT '';";
+            await command.ExecuteNonQueryAsync(cancellationToken);
+        }
+
         command.CommandText = $"PRAGMA user_version = {CurrentSchemaVersion};";
         await command.ExecuteNonQueryAsync(cancellationToken);
         await transaction.CommitAsync(cancellationToken);
@@ -924,10 +939,11 @@ public sealed class RssRepository
         Title = reader.GetString(4),
         Link = reader.GetString(5),
         Author = reader.GetString(6),
-        PublishedAt = ReadDate(reader, 7),
-        Summary = reader.GetString(8),
-        Content = reader.GetString(9),
-        IsRead = reader.GetBoolean(10)
+        AuthorAvatarUrl = reader.GetString(7),
+        PublishedAt = ReadDate(reader, 8),
+        Summary = reader.GetString(9),
+        Content = reader.GetString(10),
+        IsRead = reader.GetBoolean(11)
     };
 
     private async Task<SqliteConnection> OpenConnectionAsync(CancellationToken cancellationToken)

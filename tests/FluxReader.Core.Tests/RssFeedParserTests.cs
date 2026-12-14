@@ -211,9 +211,123 @@ public sealed class RssFeedParserTests
         await Assert.ThrowsExactlyAsync<RssParseException>(() => ParseAsync(xml));
     }
 
-    private async Task<FluxReader.Core.Models.ParsedFeed> ParseAsync(string xml)
+    [TestMethod]
+    public async Task ParseAsync_JsonFeed11_ExtractsMetadataAuthorsAvatarsAndNextUrl()
     {
-        await using var stream = new MemoryStream(Encoding.UTF8.GetBytes(xml));
-        return await _parser.ParseAsync(stream, new Uri("https://example.com/feed.xml"));
+        const string json = """
+            {
+              "version": "https://jsonfeed.org/version/1.1",
+              "title": "Bilibili Followings",
+              "home_page_url": "https://t.bilibili.com",
+              "description": "Followings feed",
+              "icon": "https://example.com/icon.png",
+              "next_url": "/feed.json?offset=200",
+              "authors": [
+                { "name": "Feed Owner", "avatar": "https://example.com/owner.jpg" }
+              ],
+              "items": [
+                {
+                  "id": "https://t.bilibili.com/101",
+                  "url": "https://t.bilibili.com/101",
+                  "title": "First Dynamic",
+                  "content_html": "<p>Hello <strong>world</strong></p>",
+                  "date_published": "2026-12-14T06:00:00Z",
+                  "authors": [
+                    { "name": "IGN中国", "avatar": "https://example.com/ign.jpg" }
+                  ]
+                },
+                {
+                  "id": "https://t.bilibili.com/100",
+                  "url": "https://t.bilibili.com/100",
+                  "title": "Plain Text Entry",
+                  "content_text": "1 < 2 && <tag>",
+                  "date_modified": "2026-12-14T05:00:00Z"
+                }
+              ]
+            }
+            """;
+
+        var result = await ParseAsync(json, new Uri("https://example.com/feed.json"));
+
+        Assert.AreEqual("Bilibili Followings", result.Title);
+        Assert.AreEqual(new Uri("https://t.bilibili.com"), result.SiteUri);
+        Assert.AreEqual(new Uri("https://example.com/icon.png"), result.IconUri);
+        Assert.AreEqual(new Uri("https://example.com/feed.json?offset=200"), result.NextPageUri);
+        Assert.HasCount(2, result.Articles);
+
+        Assert.AreEqual("IGN中国", result.Articles[0].Author);
+        Assert.AreEqual(new Uri("https://example.com/ign.jpg"), result.Articles[0].AuthorAvatarUri);
+        Assert.AreEqual("<p>Hello <strong>world</strong></p>", result.Articles[0].Content);
+
+        Assert.AreEqual("Feed Owner", result.Articles[1].Author);
+        Assert.AreEqual(new Uri("https://example.com/owner.jpg"), result.Articles[1].AuthorAvatarUri);
+        StringAssert.Contains(result.Articles[1].Content, "&lt;tag&gt;");
+    }
+
+    [TestMethod]
+    public async Task ParseAsync_JsonFeed11_WorksWithNonSeekableBomStream()
+    {
+        const string json = """
+            {
+              "version": "https://jsonfeed.org/version/1.1",
+              "title": "Stream Feed",
+              "items": [
+                {
+                  "id": "1",
+                  "title": "Entry",
+                  "content_text": "Hello"
+                }
+              ]
+            }
+            """;
+        var bytes = Encoding.UTF8.GetPreamble().Concat(Encoding.UTF8.GetBytes("  \n" + json)).ToArray();
+        await using var stream = new NonSeekableStream(bytes);
+
+        var result = await _parser.ParseAsync(stream, new Uri("https://example.com/feed.json"));
+
+        Assert.AreEqual("Stream Feed", result.Title);
+        Assert.HasCount(1, result.Articles);
+    }
+
+    [TestMethod]
+    public async Task ParseAsync_JsonWithoutJsonFeedVersion_IsRejected()
+    {
+        const string json = """{ "title": "Not a JSON Feed" }""";
+
+        await Assert.ThrowsExactlyAsync<RssParseException>(() => ParseAsync(json, new Uri("https://example.com/data.json")));
+    }
+
+    private async Task<FluxReader.Core.Models.ParsedFeed> ParseAsync(string content, Uri? sourceUri = null)
+    {
+        await using var stream = new MemoryStream(Encoding.UTF8.GetBytes(content));
+        return await _parser.ParseAsync(stream, sourceUri ?? new Uri("https://example.com/feed.xml"));
+    }
+
+    private sealed class NonSeekableStream(byte[] data) : Stream
+    {
+        private int _offset;
+
+        public override bool CanRead => true;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => throw new NotSupportedException();
+        public override long Position { get => throw new NotSupportedException(); set => throw new NotSupportedException(); }
+        public override void Flush() => throw new NotSupportedException();
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+
+        public override int Read(byte[] buffer, int offset, int count)
+        {
+            var copy = Math.Min(count, data.Length - _offset);
+            if (copy <= 0)
+            {
+                return 0;
+            }
+
+            Buffer.BlockCopy(data, _offset, buffer, offset, copy);
+            _offset += copy;
+            return copy;
+        }
     }
 }

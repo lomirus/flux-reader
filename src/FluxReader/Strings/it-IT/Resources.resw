@@ -39,7 +39,7 @@
   <data name="LoadingArticle" xml:space="preserve"><value>Caricamento dell’articolo…</value></data>
   <data name="OpenInBrowser" xml:space="preserve"><value>Apri nel browser</value></data>
   <data name="MarkUnread" xml:space="preserve"><value>Segna come non letto</value></data>
-  <data name="FeedAddress" xml:space="preserve"><value>Indirizzo RSS o Atom</value></data>
+  <data name="FeedAddress" xml:space="preserve"><value>Indirizzo RSS, Atom o JSON Feed</value></data>
   <data name="EditFeed" xml:space="preserve"><value>Modifica feed</value></data>
   <data name="FeedName" xml:space="preserve"><value>Nome feed</value></data>
   <data name="InvalidFeedName" xml:space="preserve"><value>Immetti un nome per il feed.</value></data>
@@ -113,7 +113,7 @@
   <data name="FeedAddressAlreadySubscribed" xml:space="preserve"><value>Questo indirizzo è già utilizzato da un altro feed.</value></data>
   <data name="SubscribedToFeed" xml:space="preserve"><value>Iscrizione a “{0}” completata.</value></data>
   <data name="AddFeedFailed" xml:space="preserve"><value>Impossibile aggiungere il feed: {0}</value></data>
-  <data name="AddFeedFirst" xml:space="preserve"><value>Aggiungi prima un feed RSS o Atom.</value></data>
+  <data name="AddFeedFirst" xml:space="preserve"><value>Aggiungi prima un feed RSS, Atom o JSON Feed.</value></data>
   <data name="RefreshCompleteOne" xml:space="preserve"><value>Aggiornamento completato. Trovato {0} nuovo articolo.</value></data>
   <data name="RefreshCompleteOther" xml:space="preserve"><value>Aggiornamento completato. Trovati {0} nuovi articoli.</value></data>
   <data name="RefreshPartialFailureSummary" xml:space="preserve"><value>Nuovi articoli: {0}; feed interessati: {1}.</value></data>
@@ -130,8 +130,8 @@
   <data name="EmptyFeedResponse" xml:space="preserve"><value>Il server del feed ha restituito una risposta vuota.</value></data>
   <data name="SubscriptionSaveFailed" xml:space="preserve"><value>Impossibile salvare il feed.</value></data>
   <data name="FeedContentEmpty" xml:space="preserve"><value>Il contenuto del feed è vuoto.</value></data>
-  <data name="FeedParseFailed" xml:space="preserve"><value>Impossibile analizzare questo feed RSS o Atom.</value></data>
-  <data name="InvalidFeedFormat" xml:space="preserve"><value>Questo indirizzo non è un feed RSS o Atom valido.</value></data>
+  <data name="FeedParseFailed" xml:space="preserve"><value>Impossibile analizzare questo feed RSS, Atom o JSON Feed.</value></data>
+  <data name="InvalidFeedFormat" xml:space="preserve"><value>Questo indirizzo non è un feed RSS, Atom o JSON Feed valido.</value></data>
   <data name="MissingRssChannel" xml:space="preserve"><value>Nel feed RSS manca l’elemento channel.</value></data>
   <data name="UntitledArticle" xml:space="preserve"><value>Articolo senza titolo</value></data>
   <data name="SubscriptionManagement" xml:space="preserve"><value>Gestione abbonamenti</value></data>

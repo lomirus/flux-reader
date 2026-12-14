@@ -1381,12 +1381,10 @@ public sealed partial class MainViewModel : ObservableObject
             return;
         }
 
-        var feedTitleVisibility = SelectedFeedCount == 1
-            ? Microsoft.UI.Xaml.Visibility.Collapsed
-            : Microsoft.UI.Xaml.Visibility.Visible;
+        var showFeedTitle = SelectedFeedCount != 1;
         foreach (var article in articles)
         {
-            article.FeedTitleVisibility = feedTitleVisibility;
+            article.ShowFeedTitle = showFeedTitle;
             article.FeedNavigationItem = FindFeedNavigationItem(article.FeedId);
         }
 
@@ -1416,9 +1414,7 @@ public sealed partial class MainViewModel : ObservableObject
             return;
         }
 
-        article.FeedTitleVisibility = SelectedFeedCount == 1
-            ? Microsoft.UI.Xaml.Visibility.Collapsed
-            : Microsoft.UI.Xaml.Visibility.Visible;
+        article.ShowFeedTitle = SelectedFeedCount != 1;
         article.FeedNavigationItem = FindFeedNavigationItem(article.FeedId);
         Articles.Insert(FindArticleInsertIndex(article), article);
         UpdateArticleCount();
@@ -1464,9 +1460,7 @@ public sealed partial class MainViewModel : ObservableObject
         }
 
         var searchQuery = ArticleSearchQuery;
-        var feedTitleVisibility = SelectedFeedCount == 1
-            ? Microsoft.UI.Xaml.Visibility.Collapsed
-            : Microsoft.UI.Xaml.Visibility.Visible;
+        var showFeedTitle = SelectedFeedCount != 1;
         var navigationItem = FindFeedNavigationItem(feed.Id);
         var insertedCount = 0;
         foreach (var inserted in insertedArticles
@@ -1492,11 +1486,12 @@ public sealed partial class MainViewModel : ObservableObject
                 Title = inserted.Article.Title,
                 Link = inserted.Article.Link?.AbsoluteUri ?? string.Empty,
                 Author = inserted.Article.Author,
+                AuthorAvatarUrl = inserted.Article.AuthorAvatarUri?.AbsoluteUri ?? string.Empty,
                 PublishedAt = inserted.Article.PublishedAt,
                 Summary = inserted.Article.Summary,
                 Content = inserted.Article.Content,
                 IsRead = false,
-                FeedTitleVisibility = feedTitleVisibility,
+                ShowFeedTitle = showFeedTitle,
                 FeedNavigationItem = navigationItem
             };
             Articles.Insert(FindArticleInsertIndex(article), article);
@@ -1540,7 +1535,22 @@ public sealed partial class MainViewModel : ObservableObject
         }
 
         IReadOnlyList<Article> synchronizedArticles = articles
-            .Select(article => currentArticles.GetValueOrDefault(article.Id) ?? article)
+            .Select(article =>
+            {
+                if (!currentArticles.TryGetValue(article.Id, out var existing))
+                {
+                    return article;
+                }
+
+                existing.ShowFeedTitle = article.ShowFeedTitle;
+                existing.FeedNavigationItem = article.FeedNavigationItem;
+                if (!string.IsNullOrEmpty(article.AuthorAvatarUrl))
+                {
+                    existing.AuthorAvatarUrl = article.AuthorAvatarUrl;
+                }
+
+                return existing;
+            })
             .ToArray();
         if (selectedArticle is not null)
         {

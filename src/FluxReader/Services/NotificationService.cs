@@ -68,7 +68,7 @@ public sealed class NotificationService : IDisposable
         }
 
         cancellationToken.ThrowIfCancellationRequested();
-        var iconUri = TryCreateIconUri(feedIconUrl);
+        var feedIconUri = TryCreateIconUri(feedIconUrl);
 
         lock (_showSync)
         {
@@ -81,6 +81,7 @@ public sealed class NotificationService : IDisposable
             foreach (var article in articles)
             {
                 cancellationToken.ThrowIfCancellationRequested();
+                var articleIconUri = TryCreateIconUri(article.Article.AuthorAvatarUri?.AbsoluteUri) ?? feedIconUri;
                 var description = ArticleContentParser.CreatePreviewText(
                     article.Article.Summary,
                     article.Article.Content,
@@ -90,7 +91,7 @@ public sealed class NotificationService : IDisposable
                     article.Id,
                     article.Article.Title,
                     description,
-                    iconUri);
+                    articleIconUri);
             }
         }
     }

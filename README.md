@@ -4,7 +4,7 @@
 
 <h1 align="center">FluxReader</h1>
 
-<p align="center">A local RSS and Atom reader designed for Windows 11.</p>
+<p align="center">A local RSS, Atom, and JSON Feed reader designed for Windows 11.</p>
 
 ![FluxReader displaying subscriptions, an article list, and article content on Windows 11](assets/screenshots/fluxreader-main-window.png)
 

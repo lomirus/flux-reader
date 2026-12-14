@@ -39,7 +39,7 @@
   <data name="LoadingArticle" xml:space="preserve"><value>기사를 불러오는 중…</value></data>
   <data name="OpenInBrowser" xml:space="preserve"><value>브라우저에서 열기</value></data>
   <data name="MarkUnread" xml:space="preserve"><value>읽지 않음으로 표시</value></data>
-  <data name="FeedAddress" xml:space="preserve"><value>RSS 또는 Atom 주소</value></data>
+  <data name="FeedAddress" xml:space="preserve"><value>RSS, Atom 또는 JSON Feed 주소</value></data>
   <data name="EditFeed" xml:space="preserve"><value>피드 편집</value></data>
   <data name="FeedName" xml:space="preserve"><value>피드 이름</value></data>
   <data name="InvalidFeedName" xml:space="preserve"><value>피드 이름을 입력하세요.</value></data>
@@ -113,7 +113,7 @@
   <data name="FeedAddressAlreadySubscribed" xml:space="preserve"><value>이 주소는 이미 다른 피드에서 사용 중입니다.</value></data>
   <data name="SubscribedToFeed" xml:space="preserve"><value>“{0}”을(를) 구독했습니다.</value></data>
   <data name="AddFeedFailed" xml:space="preserve"><value>피드를 추가하지 못했습니다: {0}</value></data>
-  <data name="AddFeedFirst" xml:space="preserve"><value>먼저 RSS 또는 Atom 피드를 추가하세요.</value></data>
+  <data name="AddFeedFirst" xml:space="preserve"><value>먼저 RSS, Atom 또는 JSON Feed를 추가하세요.</value></data>
   <data name="RefreshCompleteOne" xml:space="preserve"><value>새로 고침을 완료했습니다. 새 기사 {0}개를 찾았습니다.</value></data>
   <data name="RefreshCompleteOther" xml:space="preserve"><value>새로 고침을 완료했습니다. 새 기사 {0}개를 찾았습니다.</value></data>
   <data name="RefreshPartialFailureSummary" xml:space="preserve"><value>새 기사: {0}개, 영향을 받은 피드: {1}개.</value></data>
@@ -130,8 +130,8 @@
   <data name="EmptyFeedResponse" xml:space="preserve"><value>피드 서버가 빈 응답을 반환했습니다.</value></data>
   <data name="SubscriptionSaveFailed" xml:space="preserve"><value>피드를 저장하지 못했습니다.</value></data>
   <data name="FeedContentEmpty" xml:space="preserve"><value>피드 내용이 비어 있습니다.</value></data>
-  <data name="FeedParseFailed" xml:space="preserve"><value>이 RSS 또는 Atom 피드를 분석하지 못했습니다.</value></data>
-  <data name="InvalidFeedFormat" xml:space="preserve"><value>이 주소는 유효한 RSS 또는 Atom 피드가 아닙니다.</value></data>
+  <data name="FeedParseFailed" xml:space="preserve"><value>이 RSS, Atom 또는 JSON Feed를 분석하지 못했습니다.</value></data>
+  <data name="InvalidFeedFormat" xml:space="preserve"><value>이 주소는 유효한 RSS, Atom 또는 JSON Feed가 아닙니다.</value></data>
   <data name="MissingRssChannel" xml:space="preserve"><value>RSS 피드에 channel 요소가 없습니다.</value></data>
   <data name="UntitledArticle" xml:space="preserve"><value>제목 없는 기사</value></data>
   <data name="SubscriptionManagement" xml:space="preserve"><value>구독 관리</value></data>

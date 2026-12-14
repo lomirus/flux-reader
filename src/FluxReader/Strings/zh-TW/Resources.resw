@@ -39,7 +39,7 @@
   <data name="LoadingArticle" xml:space="preserve"><value>正在載入文章…</value></data>
   <data name="OpenInBrowser" xml:space="preserve"><value>在瀏覽器中開啟</value></data>
   <data name="MarkUnread" xml:space="preserve"><value>標示為未讀</value></data>
-  <data name="FeedAddress" xml:space="preserve"><value>RSS 或 Atom 網址</value></data>
+  <data name="FeedAddress" xml:space="preserve"><value>RSS、Atom 或 JSON Feed 網址</value></data>
   <data name="EditFeed" xml:space="preserve"><value>編輯訂閱</value></data>
   <data name="FeedName" xml:space="preserve"><value>訂閱名稱</value></data>
   <data name="InvalidFeedName" xml:space="preserve"><value>請輸入訂閱名稱。</value></data>
@@ -113,7 +113,7 @@
   <data name="FeedAddressAlreadySubscribed" xml:space="preserve"><value>此網址已由其他訂閱使用。</value></data>
   <data name="SubscribedToFeed" xml:space="preserve"><value>已訂閱「{0}」。</value></data>
   <data name="AddFeedFailed" xml:space="preserve"><value>新增訂閱失敗：{0}</value></data>
-  <data name="AddFeedFirst" xml:space="preserve"><value>請先新增一個 RSS 或 Atom 訂閱。</value></data>
+  <data name="AddFeedFirst" xml:space="preserve"><value>請先新增一個 RSS、Atom 或 JSON Feed 訂閱。</value></data>
   <data name="RefreshCompleteOne" xml:space="preserve"><value>重新整理完成，發現 {0} 篇新文章。</value></data>
   <data name="RefreshCompleteOther" xml:space="preserve"><value>重新整理完成，發現 {0} 篇新文章。</value></data>
   <data name="RefreshPartialFailureSummary" xml:space="preserve"><value>新文章：{0}；受影響訂閱：{1}。</value></data>
@@ -130,8 +130,8 @@
   <data name="EmptyFeedResponse" xml:space="preserve"><value>訂閱伺服器傳回了空白內容。</value></data>
   <data name="SubscriptionSaveFailed" xml:space="preserve"><value>儲存訂閱失敗。</value></data>
   <data name="FeedContentEmpty" xml:space="preserve"><value>訂閱內容是空白的。</value></data>
-  <data name="FeedParseFailed" xml:space="preserve"><value>無法剖析此 RSS/Atom 訂閱。</value></data>
-  <data name="InvalidFeedFormat" xml:space="preserve"><value>此網址不是有效的 RSS 或 Atom 訂閱。</value></data>
+  <data name="FeedParseFailed" xml:space="preserve"><value>無法剖析此 RSS、Atom 或 JSON Feed 訂閱。</value></data>
+  <data name="InvalidFeedFormat" xml:space="preserve"><value>此網址不是有效的 RSS、Atom 或 JSON Feed 訂閱。</value></data>
   <data name="MissingRssChannel" xml:space="preserve"><value>RSS 訂閱缺少 channel 元素。</value></data>
   <data name="UntitledArticle" xml:space="preserve"><value>無標題文章</value></data>
   <data name="SubscriptionManagement" xml:space="preserve"><value>訂閱管理</value></data>

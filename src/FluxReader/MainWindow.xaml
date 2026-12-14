@@ -491,25 +491,35 @@
                                     Margin="0,4,0,0"
                                     Orientation="Horizontal"
                                     Spacing="6"
-                                    Visibility="{x:Bind FeedTitleVisibility}">
-                                    <Grid Width="14" Height="14">
-                                        <FontIcon
-                                            VerticalAlignment="Center"
-                                            FontSize="12"
-                                            Glyph="{x:Bind FeedNavigationItem.Glyph}"
-                                            Visibility="{x:Bind FeedNavigationItem.IconFallbackVisibility, Mode=OneWay}" />
-                                        <Border CornerRadius="2">
+                                    Visibility="{x:Bind SubtitleVisibility, Mode=OneWay}">
+                                    <Grid Width="16" Height="16">
+                                        <Grid Visibility="{x:Bind FeedIconVisibility, Mode=OneWay}">
+                                            <FontIcon
+                                                VerticalAlignment="Center"
+                                                FontSize="12"
+                                                Glyph="{x:Bind FeedNavigationItem.Glyph}"
+                                                Visibility="{x:Bind FeedNavigationItem.IconFallbackVisibility, Mode=OneWay}" />
+                                            <Border CornerRadius="2">
+                                                <Image
+                                                    Width="16"
+                                                    Height="16"
+                                                    Source="{x:Bind FeedNavigationItem.IconSource, Mode=OneWay}"
+                                                    Stretch="Uniform" />
+                                            </Border>
+                                        </Grid>
+                                        <Border CornerRadius="8" Visibility="{x:Bind AuthorAvatarVisibility, Mode=OneWay}">
                                             <Image
-                                                Width="14"
-                                                Height="14"
-                                                Source="{x:Bind FeedNavigationItem.IconSource, Mode=OneWay}"
-                                                Stretch="Uniform" />
+                                                Width="16"
+                                                Height="16"
+                                                Source="{x:Bind AuthorAvatarSource, Mode=OneWay}"
+                                                Stretch="UniformToFill" />
                                         </Border>
                                     </Grid>
                                     <TextBlock
+                                        VerticalAlignment="Center"
                                         FontSize="12"
                                         Opacity="0.65"
-                                        Text="{x:Bind FeedTitle}"
+                                        Text="{x:Bind SubtitleText, Mode=OneWay}"
                                         TextTrimming="CharacterEllipsis" />
                                 </StackPanel>
                                 <TextBlock
@@ -580,17 +590,28 @@
                             Height="40"
                             Margin="0,2,0,0"
                             VerticalAlignment="Top">
-                            <FontIcon
-                                VerticalAlignment="Center"
-                                FontSize="30"
-                                Glyph="{Binding SelectedArticleNavigationItem.Glyph}"
-                                Visibility="{Binding SelectedArticleNavigationItem.IconFallbackVisibility, Mode=OneWay, TargetNullValue=Visible}" />
-                            <Border CornerRadius="6">
+                            <Grid Visibility="{Binding SelectedArticle.FeedIconVisibility, Mode=OneWay, FallbackValue=Visible, TargetNullValue=Visible}">
+                                <FontIcon
+                                    VerticalAlignment="Center"
+                                    FontSize="30"
+                                    Glyph="{Binding SelectedArticleNavigationItem.Glyph}"
+                                    Visibility="{Binding SelectedArticleNavigationItem.IconFallbackVisibility, Mode=OneWay, TargetNullValue=Visible}" />
+                                <Border CornerRadius="6">
+                                    <Image
+                                        Width="40"
+                                        Height="40"
+                                        Source="{Binding SelectedArticleNavigationItem.IconSource, FallbackValue={x:Null}, TargetNullValue={x:Null}}"
+                                        Stretch="Uniform" />
+                                </Border>
+                            </Grid>
+                            <Border
+                                CornerRadius="20"
+                                Visibility="{Binding SelectedArticle.AuthorAvatarVisibility, Mode=OneWay, FallbackValue=Collapsed, TargetNullValue=Collapsed}">
                                 <Image
                                     Width="40"
                                     Height="40"
-                                    Source="{Binding SelectedArticleNavigationItem.IconSource, FallbackValue={x:Null}, TargetNullValue={x:Null}}"
-                                    Stretch="Uniform" />
+                                    Source="{Binding SelectedArticle.AuthorAvatarSource, FallbackValue={x:Null}, TargetNullValue={x:Null}}"
+                                    Stretch="UniformToFill" />
                             </Border>
                         </Grid>
                         <TextBlock

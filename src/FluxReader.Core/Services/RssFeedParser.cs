@@ -1,6 +1,8 @@
 using System.Globalization;
+using System.Net;
 using System.Security.Cryptography;
 using System.Text;
+using System.Text.Json;
 using System.Xml;
 using System.Xml.Linq;
 using FluxReader.Core.Models;
@@ -10,6 +12,8 @@ namespace FluxReader.Core.Services;
 public sealed class RssFeedParser
 {
     private const long MaximumDocumentCharacters = 20_000_000;
+    private const int MaximumPeekBytes = 4_096;
+    private const string JsonFeedVersionPrefix = "https://jsonfeed.org/version/";
     private static readonly XNamespace AtomNamespace = "http://www.w3.org/2005/Atom";
     private readonly Func<RssParserString, string> _getString;
 
@@ -26,35 +30,379 @@ public sealed class RssFeedParser
 
         try
         {
-            var settings = new XmlReaderSettings
+            var (firstByte, parseStream, ownsStream) = await PeekFirstContentByteAsync(stream, cancellationToken);
+            try
             {
-                Async = true,
-                DtdProcessing = DtdProcessing.Prohibit,
-                IgnoreComments = true,
-                IgnoreProcessingInstructions = true,
-                MaxCharactersInDocument = MaximumDocumentCharacters,
-                XmlResolver = null
-            };
+                if (firstByte is null)
+                {
+                    throw new RssParseException(_getString(RssParserString.EmptyContent));
+                }
 
-            using var reader = XmlReader.Create(stream, settings, sourceUri.AbsoluteUri);
-            var document = await XDocument.LoadAsync(
-                reader,
-                LoadOptions.SetBaseUri,
-                cancellationToken);
+                if (firstByte == (byte)'{')
+                {
+                    return await ParseJsonFeedAsync(parseStream, sourceUri, cancellationToken);
+                }
 
-            var root = document.Root ?? throw new RssParseException(_getString(RssParserString.EmptyContent));
-            return root.Name.LocalName.Equals("feed", StringComparison.OrdinalIgnoreCase)
-                ? ParseAtom(root, sourceUri)
-                : ParseRss(root, sourceUri);
+                return await ParseXmlFeedAsync(parseStream, sourceUri, cancellationToken);
+            }
+            finally
+            {
+                if (ownsStream)
+                {
+                    await parseStream.DisposeAsync();
+                }
+            }
         }
         catch (RssParseException)
         {
             throw;
         }
-        catch (Exception exception) when (exception is XmlException or InvalidOperationException)
+        catch (Exception exception) when (exception is XmlException or JsonException or InvalidOperationException)
         {
             throw new RssParseException(_getString(RssParserString.ParseFailed), exception);
         }
+    }
+
+    private async Task<ParsedFeed> ParseXmlFeedAsync(Stream stream, Uri sourceUri, CancellationToken cancellationToken)
+    {
+        var settings = new XmlReaderSettings
+        {
+            Async = true,
+            DtdProcessing = DtdProcessing.Prohibit,
+            IgnoreComments = true,
+            IgnoreProcessingInstructions = true,
+            MaxCharactersInDocument = MaximumDocumentCharacters,
+            XmlResolver = null
+        };
+
+        using var reader = XmlReader.Create(stream, settings, sourceUri.AbsoluteUri);
+        var document = await XDocument.LoadAsync(
+            reader,
+            LoadOptions.SetBaseUri,
+            cancellationToken);
+
+        var root = document.Root ?? throw new RssParseException(_getString(RssParserString.EmptyContent));
+        return root.Name.LocalName.Equals("feed", StringComparison.OrdinalIgnoreCase)
+            ? ParseAtom(root, sourceUri)
+            : ParseRss(root, sourceUri);
+    }
+
+    private async Task<ParsedFeed> ParseJsonFeedAsync(Stream stream, Uri sourceUri, CancellationToken cancellationToken)
+    {
+        using var document = await JsonDocument.ParseAsync(
+            stream,
+            new JsonDocumentOptions
+            {
+                AllowTrailingCommas = false,
+                CommentHandling = JsonCommentHandling.Disallow,
+                MaxDepth = 64
+            },
+            cancellationToken);
+
+        var root = document.RootElement;
+        if (root.ValueKind != JsonValueKind.Object)
+        {
+            throw new RssParseException(_getString(RssParserString.InvalidFormat));
+        }
+
+        var version = GetJsonString(root, "version");
+        if (string.IsNullOrWhiteSpace(version) ||
+            !version.StartsWith(JsonFeedVersionPrefix, StringComparison.OrdinalIgnoreCase))
+        {
+            throw new RssParseException(_getString(RssParserString.InvalidFormat));
+        }
+
+        var title = CleanTitle(GetJsonString(root, "title"), sourceUri.Host);
+        var siteUri = ParseUri(GetJsonString(root, "home_page_url"), sourceUri);
+        var iconUri = ParseUri(GetJsonString(root, "icon"), sourceUri) ??
+                      ParseUri(GetJsonString(root, "favicon"), sourceUri);
+        var description = ArticleContentParser.ToPlainText(
+            GetJsonString(root, "description"),
+            4_000,
+            includeImageAlternativeText: false);
+        var nextPageUri = ParseUri(GetJsonString(root, "next_url"), sourceUri);
+        var feedAuthors = ExtractJsonAuthors(root, sourceUri);
+
+        var articles = new List<ParsedArticle>();
+        if (root.TryGetProperty("items", out var itemsElement) && itemsElement.ValueKind == JsonValueKind.Array)
+        {
+            foreach (var item in itemsElement.EnumerateArray())
+            {
+                if (item.ValueKind == JsonValueKind.Object)
+                {
+                    articles.Add(ParseJsonItem(item, sourceUri, feedAuthors));
+                }
+            }
+        }
+
+        return new ParsedFeed(title, siteUri, iconUri, description, articles)
+        {
+            NextPageUri = nextPageUri
+        };
+    }
+
+    private ParsedArticle ParseJsonItem(
+        JsonElement item,
+        Uri sourceUri,
+        JsonAuthors feedAuthors)
+    {
+        var link = ParseUri(GetJsonString(item, "url"), sourceUri) ??
+                   ParseUri(GetJsonString(item, "external_url"), sourceUri);
+        var title = CleanTitle(GetJsonString(item, "title"), _getString(RssParserString.UntitledArticle));
+        var authors = ExtractJsonAuthors(item, sourceUri);
+        if (!authors.HasValue)
+        {
+            authors = feedAuthors;
+        }
+
+        var publishedAt = ParseDate(
+            GetJsonString(item, "date_published") ?? GetJsonString(item, "date_modified"));
+        var summaryRaw = GetJsonString(item, "summary");
+        var contentHtml = GetJsonString(item, "content_html");
+        var contentText = GetJsonString(item, "content_text");
+        var summarySource = !string.IsNullOrWhiteSpace(summaryRaw)
+            ? summaryRaw
+            : !string.IsNullOrWhiteSpace(contentText)
+                ? contentText
+                : contentHtml;
+        var summary = ArticleContentParser.ToPlainText(summarySource, 2_000, includeImageAlternativeText: false);
+
+        string content;
+        if (!string.IsNullOrWhiteSpace(contentHtml))
+        {
+            content = ArticleContentParser.PrepareHtml(contentHtml, link ?? sourceUri);
+        }
+        else if (!string.IsNullOrWhiteSpace(contentText))
+        {
+            content = PreparePlainTextContent(contentText);
+        }
+        else if (!string.IsNullOrWhiteSpace(summaryRaw))
+        {
+            content = PreparePlainTextContent(summaryRaw);
+        }
+        else
+        {
+            content = string.Empty;
+        }
+
+        var externalId = GetJsonId(item, "id");
+        return new ParsedArticle(
+            BuildExternalId(externalId, link, title, publishedAt),
+            title,
+            link,
+            ArticleContentParser.ToPlainText(authors.Name, 300, includeImageAlternativeText: false),
+            publishedAt,
+            summary,
+            content)
+        {
+            AuthorAvatarUri = authors.AvatarUri
+        };
+    }
+
+    private static JsonAuthors ExtractJsonAuthors(JsonElement container, Uri sourceUri)
+    {
+        if (container.TryGetProperty("authors", out var authorsElement) &&
+            authorsElement.ValueKind == JsonValueKind.Array)
+        {
+            var names = new List<string>();
+            Uri? avatarUri = null;
+            foreach (var author in authorsElement.EnumerateArray())
+            {
+                if (author.ValueKind != JsonValueKind.Object)
+                {
+                    continue;
+                }
+
+                var name = GetJsonString(author, "name")?.Trim();
+                if (!string.IsNullOrWhiteSpace(name))
+                {
+                    names.Add(name);
+                }
+
+                avatarUri ??= ParseUri(GetJsonString(author, "avatar"), sourceUri);
+            }
+
+            if (names.Count > 0 || avatarUri is not null)
+            {
+                return new JsonAuthors(true, string.Join(", ", names), avatarUri);
+            }
+
+            return new JsonAuthors(false, string.Empty, null);
+        }
+
+        if (container.TryGetProperty("author", out var authorElement) &&
+            authorElement.ValueKind == JsonValueKind.Object)
+        {
+            var name = GetJsonString(authorElement, "name")?.Trim() ?? string.Empty;
+            var avatarUri = ParseUri(GetJsonString(authorElement, "avatar"), sourceUri);
+            if (!string.IsNullOrWhiteSpace(name) || avatarUri is not null)
+            {
+                return new JsonAuthors(true, name, avatarUri);
+            }
+        }
+
+        return new JsonAuthors(false, string.Empty, null);
+    }
+
+    private static string PreparePlainTextContent(string value)
+    {
+        const int maximumLength = 200_000;
+        var text = value.Length <= maximumLength
+            ? value.Trim()
+            : string.Concat(value.AsSpan(0, maximumLength), "…").Trim();
+        return ArticleContentParser.ContainsHtmlMarkup(text)
+            ? $"<div class=\"plain-text\">{WebUtility.HtmlEncode(text)}</div>"
+            : text;
+    }
+
+    private static string? GetJsonString(JsonElement element, string propertyName) =>
+        element.TryGetProperty(propertyName, out var property) && property.ValueKind == JsonValueKind.String
+            ? property.GetString()
+            : null;
+
+    private static string? GetJsonId(JsonElement element, string propertyName)
+    {
+        if (!element.TryGetProperty(propertyName, out var property))
+        {
+            return null;
+        }
+
+        return property.ValueKind switch
+        {
+            JsonValueKind.String => property.GetString(),
+            JsonValueKind.Number => property.GetRawText(),
+            _ => null
+        };
+    }
+
+    private static async Task<(byte? FirstByte, Stream Stream, bool OwnsStream)> PeekFirstContentByteAsync(
+        Stream stream,
+        CancellationToken cancellationToken)
+    {
+        var buffer = new byte[MaximumPeekBytes];
+        var totalRead = 0;
+        var initialPosition = stream.CanSeek ? stream.Position : 0;
+
+        byte? firstContentByte = null;
+        var index = 0;
+        var bomChecked = false;
+
+        while (totalRead < buffer.Length)
+        {
+            var read = await stream.ReadAsync(buffer.AsMemory(totalRead, buffer.Length - totalRead), cancellationToken);
+            if (read == 0)
+            {
+                break;
+            }
+
+            totalRead += read;
+            if (!bomChecked && totalRead >= 3)
+            {
+                bomChecked = true;
+                if (buffer[0] == 0xEF && buffer[1] == 0xBB && buffer[2] == 0xBF)
+                {
+                    index = 3;
+                }
+            }
+
+            while (index < totalRead)
+            {
+                var current = buffer[index];
+                if (current is (byte)' ' or (byte)'\t' or (byte)'\r' or (byte)'\n')
+                {
+                    index++;
+                    continue;
+                }
+
+                if (!bomChecked && current == 0xEF && totalRead < 3)
+                {
+                    break;
+                }
+
+                firstContentByte = current;
+                break;
+            }
+
+            if (firstContentByte is not null)
+            {
+                break;
+            }
+        }
+
+        if (firstContentByte is null && index < totalRead)
+        {
+            while (index < totalRead)
+            {
+                var current = buffer[index];
+                if (current is (byte)' ' or (byte)'\t' or (byte)'\r' or (byte)'\n')
+                {
+                    index++;
+                    continue;
+                }
+
+                firstContentByte = current;
+                break;
+            }
+        }
+
+        if (stream.CanSeek)
+        {
+            stream.Position = initialPosition;
+            return (firstContentByte, stream, false);
+        }
+
+        return (firstContentByte, new PrefixedStream(buffer, totalRead, stream), true);
+    }
+
+    private readonly record struct JsonAuthors(bool HasValue, string Name, Uri? AvatarUri);
+
+    private sealed class PrefixedStream(byte[] prefix, int prefixLength, Stream inner) : Stream
+    {
+        private int _prefixOffset;
+
+        public override bool CanRead => true;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => throw new NotSupportedException();
+        public override long Position
+        {
+            get => throw new NotSupportedException();
+            set => throw new NotSupportedException();
+        }
+
+        public override void Flush() => throw new NotSupportedException();
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
+
+        public override int Read(byte[] buffer, int offset, int count)
+        {
+            if (_prefixOffset < prefixLength)
+            {
+                var copy = Math.Min(count, prefixLength - _prefixOffset);
+                Buffer.BlockCopy(prefix, _prefixOffset, buffer, offset, copy);
+                _prefixOffset += copy;
+                return copy;
+            }
+
+            return inner.Read(buffer, offset, count);
+        }
+
+        public override ValueTask<int> ReadAsync(Memory<byte> buffer, CancellationToken cancellationToken = default)
+        {
+            if (_prefixOffset < prefixLength)
+            {
+                var copy = Math.Min(buffer.Length, prefixLength - _prefixOffset);
+                prefix.AsMemory(_prefixOffset, copy).CopyTo(buffer);
+                _prefixOffset += copy;
+                return ValueTask.FromResult(copy);
+            }
+
+            return inner.ReadAsync(buffer, cancellationToken);
+        }
+
+        public override Task<int> ReadAsync(byte[] buffer, int offset, int count, CancellationToken cancellationToken) =>
+            ReadAsync(buffer.AsMemory(offset, count), cancellationToken).AsTask();
     }
 
     private ParsedFeed ParseRss(XElement root, Uri sourceUri)
