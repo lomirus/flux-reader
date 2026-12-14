@@ -403,12 +403,88 @@ public sealed class RssRepository
         }
     }
 
-    public async Task<IReadOnlyList<InsertedArticle>> UpdateFeedAsync(
+    public async Task<HashSet<string>> GetExistingArticleExternalIdsAsync(
+        long feedId,
+        IReadOnlyCollection<string> externalIds,
+        CancellationToken cancellationToken = default)
+    {
+        var normalizedIds = externalIds
+            .Where(id => !string.IsNullOrEmpty(id))
+            .Distinct(StringComparer.Ordinal)
+            .ToArray();
+        var existing = new HashSet<string>(StringComparer.Ordinal);
+        if (normalizedIds.Length == 0)
+        {
+            return existing;
+        }
+
+        await _gate.WaitAsync(cancellationToken);
+        try
+        {
+            await using var connection = await OpenConnectionAsync(cancellationToken);
+            foreach (var batch in normalizedIds.Chunk(500))
+            {
+                await using var command = connection.CreateCommand();
+                var parameterNames = new string[batch.Length];
+                for (var index = 0; index < batch.Length; index++)
+                {
+                    var parameterName = $"$ext_id_{index}";
+                    parameterNames[index] = parameterName;
+                    command.Parameters.AddWithValue(parameterName, batch[index]);
+                }
+
+                command.CommandText = $"""
+                    SELECT external_id
+                    FROM articles
+                    WHERE feed_id = $feed_id
+                      AND external_id IN ({string.Join(", ", parameterNames)});
+                    """;
+                command.Parameters.AddWithValue("$feed_id", feedId);
+
+                await using var reader = await command.ExecuteReaderAsync(cancellationToken);
+                while (await reader.ReadAsync(cancellationToken))
+                {
+                    existing.Add(reader.GetString(0));
+                }
+            }
+
+            return existing;
+        }
+        finally
+        {
+            _gate.Release();
+        }
+    }
+
+    public Task<IReadOnlyList<InsertedArticle>> UpdateFeedAsync(
         Feed feed,
         ParsedFeed parsedFeed,
         string? etag,
         DateTimeOffset? lastModifiedAt,
         FeedSyncState? syncState,
+        CancellationToken cancellationToken = default) =>
+        UpdateFeedAsync(
+            feed.Id,
+            feed.Url,
+            feed.LastRefreshedAt,
+            verifyPreviousRefresh: true,
+            parsedFeed,
+            etag,
+            lastModifiedAt,
+            syncState,
+            DateTimeOffset.UtcNow,
+            cancellationToken);
+
+    public async Task<IReadOnlyList<InsertedArticle>> UpdateFeedAsync(
+        long feedId,
+        string feedUrl,
+        DateTimeOffset? expectedPreviousRefresh,
+        bool verifyPreviousRefresh,
+        ParsedFeed parsedFeed,
+        string? etag,
+        DateTimeOffset? lastModifiedAt,
+        FeedSyncState? syncState,
+        DateTimeOffset refreshedAt,
         CancellationToken cancellationToken = default)
     {
         await _gate.WaitAsync(cancellationToken);
@@ -419,7 +495,10 @@ public sealed class RssRepository
             await using (var command = connection.CreateCommand())
             {
                 command.Transaction = (SqliteTransaction)transaction;
-                command.CommandText = """
+                var previousRefreshPredicate = verifyPreviousRefresh
+                    ? "\n                      AND last_refreshed_utc IS $previous_refresh"
+                    : string.Empty;
+                command.CommandText = $"""
                     UPDATE feeds SET
                         site_url = $site_url,
                         icon_url = $icon_url,
@@ -428,19 +507,22 @@ public sealed class RssRepository
                         etag = $etag,
                         last_modified_utc = $last_modified,
                         sync_state = $sync_state
-                    WHERE id = $id AND url COLLATE BINARY = $url
-                      AND last_refreshed_utc IS $previous_refresh;
+                    WHERE id = $id AND url COLLATE BINARY = $url{previousRefreshPredicate};
                     """;
-                command.Parameters.AddWithValue("$id", feed.Id);
-                command.Parameters.AddWithValue("$url", feed.Url);
+                command.Parameters.AddWithValue("$id", feedId);
+                command.Parameters.AddWithValue("$url", feedUrl);
                 command.Parameters.AddWithValue("$site_url", parsedFeed.SiteUri?.AbsoluteUri ?? string.Empty);
                 command.Parameters.AddWithValue("$icon_url", parsedFeed.IconUri?.AbsoluteUri ?? string.Empty);
                 command.Parameters.AddWithValue("$description", parsedFeed.Description);
-                command.Parameters.AddWithValue("$now", FormatDate(DateTimeOffset.UtcNow));
+                command.Parameters.AddWithValue("$now", FormatDate(refreshedAt));
                 command.Parameters.AddWithValue("$etag", (object?)etag ?? DBNull.Value);
                 command.Parameters.AddWithValue("$last_modified", FormatNullableDate(lastModifiedAt));
                 command.Parameters.AddWithValue("$sync_state", syncState is null ? DBNull.Value : JsonSerializer.Serialize(syncState));
-                command.Parameters.AddWithValue("$previous_refresh", FormatNullableDate(feed.LastRefreshedAt));
+                if (verifyPreviousRefresh)
+                {
+                    command.Parameters.AddWithValue("$previous_refresh", FormatNullableDate(expectedPreviousRefresh));
+                }
+
                 if (await command.ExecuteNonQueryAsync(cancellationToken) == 0)
                 {
                     return [];
@@ -449,7 +531,7 @@ public sealed class RssRepository
 
             var inserted = await UpsertArticlesCoreAsync(
                 connection,
-                feed.Id,
+                feedId,
                 parsedFeed.Articles,
                 cancellationToken,
                 (SqliteTransaction)transaction);
@@ -510,18 +592,32 @@ public sealed class RssRepository
         }
     }
 
-    public async Task TouchFeedAsync(
+    public Task TouchFeedAsync(
         long feedId,
         string iconUrl,
+        CancellationToken cancellationToken = default) =>
+        TouchFeedAsync(feedId, feedUrl: null, iconUrl, DateTimeOffset.UtcNow, cancellationToken);
+
+    public async Task TouchFeedAsync(
+        long feedId,
+        string? feedUrl,
+        string iconUrl,
+        DateTimeOffset refreshedAt,
         CancellationToken cancellationToken = default)
     {
+        var urlPredicate = feedUrl is null ? string.Empty : " AND url COLLATE BINARY = $url";
         await ExecuteAsync(
-            "UPDATE feeds SET icon_url = $icon_url, last_refreshed_utc = $now WHERE id = $id;",
+            $"UPDATE feeds SET icon_url = $icon_url, last_refreshed_utc = $now WHERE id = $id{urlPredicate};",
             command =>
             {
                 command.Parameters.AddWithValue("$id", feedId);
+                if (feedUrl is not null)
+                {
+                    command.Parameters.AddWithValue("$url", feedUrl);
+                }
+
                 command.Parameters.AddWithValue("$icon_url", iconUrl);
-                command.Parameters.AddWithValue("$now", FormatDate(DateTimeOffset.UtcNow));
+                command.Parameters.AddWithValue("$now", FormatDate(refreshedAt));
             },
             cancellationToken);
     }

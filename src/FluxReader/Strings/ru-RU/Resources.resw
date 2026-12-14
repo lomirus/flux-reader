@@ -158,4 +158,6 @@
   <data name="OpenedArticleLinksOne" xml:space="preserve"><value>Открыта {0} ссылка на статью в браузере.</value></data>
   <data name="OpenedArticleLinksOther" xml:space="preserve"><value>Открыто ссылок на статьи в браузере: {0}.</value></data>
   <data name="OpenedArticleLinksPartial" xml:space="preserve"><value>Открыто ссылок на статьи в браузере: {0} из {1}.</value></data>
+  <data name="RefreshApplyPendingUpdates" xml:space="preserve"><value>Обновления готовы — нажмите, чтобы обновить список</value></data>
+  <data name="RefreshBackgroundFetching" xml:space="preserve"><value>Загрузка обновлений в фоне — нажмите, чтобы обновить список после завершения</value></data>
 </root>

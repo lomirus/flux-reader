@@ -158,4 +158,6 @@
   <data name="OpenedArticleLinksOne" xml:space="preserve"><value>Opened {0} article link in the browser.</value></data>
   <data name="OpenedArticleLinksOther" xml:space="preserve"><value>Opened {0} article links in the browser.</value></data>
   <data name="OpenedArticleLinksPartial" xml:space="preserve"><value>Opened {0} of {1} article links in the browser.</value></data>
+  <data name="RefreshApplyPendingUpdates" xml:space="preserve"><value>Updates ready — click to update the list</value></data>
+  <data name="RefreshBackgroundFetching" xml:space="preserve"><value>Checking for updates in the background — click to update when done</value></data>
 </root>

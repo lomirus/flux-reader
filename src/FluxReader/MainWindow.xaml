@@ -156,15 +156,27 @@
                 x:Name="RefreshButton"
                 Grid.Column="2"
                 Command="{Binding RefreshCommand}">
-                <FontIcon
-                    x:Name="RefreshIcon"
-                    FontSize="14"
-                    Glyph="&#xE72C;"
-                    RenderTransformOrigin="0.5,0.5">
-                    <FontIcon.RenderTransform>
-                        <RotateTransform x:Name="RefreshIconRotation" />
-                    </FontIcon.RenderTransform>
-                </FontIcon>
+                <Grid>
+                    <FontIcon
+                        x:Name="RefreshIcon"
+                        FontSize="14"
+                        Glyph="&#xE72C;"
+                        RenderTransformOrigin="0.5,0.5">
+                        <FontIcon.RenderTransform>
+                            <RotateTransform x:Name="RefreshIconRotation" />
+                        </FontIcon.RenderTransform>
+                    </FontIcon>
+                    <InfoBadge
+                        x:Name="RefreshPendingBadge"
+                        Width="6"
+                        Height="6"
+                        Margin="0,-3,-4,0"
+                        HorizontalAlignment="Right"
+                        VerticalAlignment="Top"
+                        IsHitTestVisible="False"
+                        Style="{ThemeResource AttentionDotInfoBadgeStyle}"
+                        Visibility="Collapsed" />
+                </Grid>
             </Button>
 
             <Button

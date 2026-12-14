@@ -75,39 +75,90 @@ public sealed class RssRefreshService : IDisposable
 
     public async Task<FeedRefreshResult> RefreshAsync(Feed feed, CancellationToken cancellationToken = default)
     {
-        var feedUri = new Uri(feed.Url);
+        var update = await DownloadFeedUpdateAsync(FeedRefreshSnapshot.FromFeed(feed), cancellationToken);
+        return await CommitDownloadedFeedUpdateAsync(update, verifyPreviousRefresh: true, cancellationToken);
+    }
+
+    public async Task<DownloadedFeedUpdate> DownloadFeedUpdateAsync(
+        FeedRefreshSnapshot snapshot,
+        CancellationToken cancellationToken = default)
+    {
+        var feedUri = new Uri(snapshot.Url);
         var download = await DownloadAsync(
             feedUri,
-            feed.ETag,
-            feed.LastModifiedAt,
-            TryCreateIconUri(feed.IconUrl),
-            HttpUri.TryCreate(feed.SiteUrl),
-            feed.SyncState,
+            snapshot.ETag,
+            snapshot.LastModifiedAt,
+            TryCreateIconUri(snapshot.IconUrl),
+            HttpUri.TryCreate(snapshot.SiteUrl),
+            snapshot.SyncState,
             cancellationToken);
 
+        var downloadedAt = DateTimeOffset.UtcNow;
         if (download.NotModified)
         {
-            var iconUrl = download.IconUri?.AbsoluteUri ?? string.Empty;
-            await _repository.TouchFeedAsync(feed.Id, iconUrl, cancellationToken);
-            return new FeedRefreshResult(
-                iconUrl,
-                Array.Empty<InsertedArticle>());
+            return new DownloadedFeedUpdate(
+                snapshot,
+                ParsedFeed: null,
+                download.ETag,
+                download.LastModifiedAt,
+                NotModified: true,
+                download.IconUri?.AbsoluteUri ?? string.Empty,
+                download.SyncState,
+                downloadedAt,
+                download.OlderPagesError);
         }
 
         var parsedFeed = download.ParsedFeed
                          ?? throw new InvalidOperationException(_localization.GetString("EmptyFeedResponse"));
-        var insertedArticles = await _repository.UpdateFeedAsync(
-            feed,
+        return new DownloadedFeedUpdate(
+            snapshot,
             parsedFeed,
             download.ETag,
             download.LastModifiedAt,
+            NotModified: false,
+            parsedFeed.IconUri?.AbsoluteUri ?? string.Empty,
             download.SyncState,
+            downloadedAt,
+            download.OlderPagesError);
+    }
+
+    public async Task<FeedRefreshResult> CommitDownloadedFeedUpdateAsync(
+        DownloadedFeedUpdate update,
+        bool verifyPreviousRefresh = false,
+        CancellationToken cancellationToken = default)
+    {
+        if (update.NotModified)
+        {
+            await _repository.TouchFeedAsync(
+                update.Snapshot.FeedId,
+                update.Snapshot.Url,
+                update.IconUrl,
+                update.DownloadedAt,
+                cancellationToken);
+            return new FeedRefreshResult(
+                update.IconUrl,
+                Array.Empty<InsertedArticle>(),
+                update.OlderPagesError);
+        }
+
+        var parsedFeed = update.ParsedFeed
+                         ?? throw new InvalidOperationException(_localization.GetString("EmptyFeedResponse"));
+        var insertedArticles = await _repository.UpdateFeedAsync(
+            update.Snapshot.FeedId,
+            update.Snapshot.Url,
+            update.Snapshot.LastRefreshedAt,
+            verifyPreviousRefresh,
+            parsedFeed,
+            update.ETag,
+            update.LastModifiedAt,
+            update.SyncState,
+            update.DownloadedAt,
             cancellationToken);
 
         return new FeedRefreshResult(
-            parsedFeed.IconUri?.AbsoluteUri ?? string.Empty,
+            update.IconUrl,
             insertedArticles,
-            download.OlderPagesError);
+            update.OlderPagesError);
     }
 
     public void Dispose() => _httpClient.Dispose();
@@ -273,6 +324,43 @@ public sealed class RssRefreshService : IDisposable
         FeedSyncState? SyncState,
         Exception? OlderPagesError = null);
 }
+
+public sealed record FeedRefreshSnapshot(
+    long FeedId,
+    string Url,
+    string Title,
+    string SiteUrl,
+    string IconUrl,
+    string? ETag,
+    DateTimeOffset? LastModifiedAt,
+    DateTimeOffset? LastRefreshedAt,
+    FeedSyncState? SyncState,
+    long? GroupId)
+{
+    public static FeedRefreshSnapshot FromFeed(Feed feed) =>
+        new(
+            feed.Id,
+            feed.Url,
+            feed.Title,
+            feed.SiteUrl,
+            feed.IconUrl,
+            feed.ETag,
+            feed.LastModifiedAt,
+            feed.LastRefreshedAt,
+            feed.SyncState,
+            feed.GroupId);
+}
+
+public sealed record DownloadedFeedUpdate(
+    FeedRefreshSnapshot Snapshot,
+    ParsedFeed? ParsedFeed,
+    string? ETag,
+    DateTimeOffset? LastModifiedAt,
+    bool NotModified,
+    string IconUrl,
+    FeedSyncState? SyncState,
+    DateTimeOffset DownloadedAt,
+    Exception? OlderPagesError = null);
 
 public sealed record FeedRefreshResult(
     string FeedIconUrl,

@@ -11,6 +11,7 @@ using FluxReader.Interop;
 using Microsoft.UI;
 using Microsoft.UI.Dispatching;
 using Microsoft.UI.Input;
+using Microsoft.UI.Windowing;
 using Microsoft.UI.Xaml;
 using Microsoft.UI.Xaml.Automation;
 using Microsoft.UI.Xaml.Controls;
@@ -82,6 +83,8 @@ public sealed partial class MainWindow : Window
     private long? _pendingNotificationArticleId;
     private bool _settingsLoaded;
     private bool _viewModelInitialized;
+    private bool _isWindowActivated;
+    private bool _isRefreshIconSpinning;
 
     private sealed record ArticleNavigationRequest(
         long RenderVersion,
@@ -131,6 +134,10 @@ public sealed partial class MainWindow : Window
         ViewModel.StatusNotificationRequested += ViewModel_StatusNotificationRequested;
         ApplyLocalization();
         UpdateAllArticlesButtonState();
+        Activated += MainWindow_Activated;
+        AppWindow.Changed += AppWindow_Changed;
+        ViewModel.SetUserOperatingInitial(IsUserOperatingWindow());
+        UpdateRefreshButtonVisualState();
         RootGrid.Loaded += RootGrid_Loaded;
         _refreshTimer.Tick += RefreshTimer_Tick;
         _statusNotificationTimer.Tick += StatusNotificationTimer_Tick;
@@ -570,9 +577,9 @@ public sealed partial class MainWindow : Window
         _viewModelInitialized = true;
         await OpenPendingNotificationArticleAsync();
 
-        if (ViewModel.Feeds.Count > 0 && ViewModel.RefreshCommand.CanExecute(null))
+        if (ViewModel.Feeds.Count > 0)
         {
-            await ViewModel.RefreshCommand.ExecuteAsync(null);
+            await ViewModel.TriggerAutoRefreshAsync(_lifetime.Token);
         }
 
         try
@@ -994,18 +1001,25 @@ public sealed partial class MainWindow : Window
             UpdateAllArticlesButtonState();
         }
 
-        if (e.PropertyName == nameof(MainViewModel.LastRefreshedAt))
+        if (e.PropertyName is nameof(MainViewModel.LastRefreshedAt) or
+            nameof(MainViewModel.HasPendingRefreshUpdates) or
+            nameof(MainViewModel.IsDeferredRefreshFetching) or
+            nameof(MainViewModel.IsDeferredRefreshPromoted))
         {
             UpdateRefreshButtonToolTip();
         }
 
-        if (e.PropertyName == nameof(MainViewModel.IsBusy))
+        if (e.PropertyName is nameof(MainViewModel.IsRefreshIconSpinning) or
+            nameof(MainViewModel.ShouldShowPendingRefreshBadge))
         {
             UpdateRefreshButtonVisualState();
-            if (!ViewModel.IsBusy && _viewModelInitialized)
-            {
-                _ = OpenPendingNotificationArticleAsync();
-            }
+        }
+
+        if (e.PropertyName == nameof(MainViewModel.IsBusy) &&
+            !ViewModel.IsBusy &&
+            _viewModelInitialized)
+        {
+            _ = OpenPendingNotificationArticleAsync();
         }
 
         if (e.PropertyName == nameof(MainViewModel.SelectedArticle))
@@ -1930,26 +1944,76 @@ public sealed partial class MainWindow : Window
     private void UpdateRefreshButtonToolTip()
     {
         var localization = App.Current.Localization;
-        var refreshAllFeeds = localization.GetString("RefreshAllFeeds");
+        var primaryLabel = ViewModel.HasPendingRefreshUpdates
+            ? localization.GetString("RefreshApplyPendingUpdates")
+            : ViewModel.IsDeferredRefreshFetching && !ViewModel.IsDeferredRefreshPromoted
+                ? localization.GetString("RefreshBackgroundFetching")
+                : localization.GetString("RefreshAllFeeds");
+        AutomationProperties.SetName(RefreshButton, primaryLabel);
         var lastRefreshedAt = ViewModel.LastRefreshedAt;
         var toolTip = lastRefreshedAt is { } value
-            ? $"{refreshAllFeeds}\n{localization.Format(
+            ? $"{primaryLabel}\n{localization.Format(
                 "LastRefreshedAt",
                 value.ToLocalTime().ToString("G", localization.CurrentCulture))}"
-            : refreshAllFeeds;
+            : primaryLabel;
         ToolTipService.SetToolTip(RefreshButton, toolTip);
     }
 
     private void UpdateRefreshButtonVisualState()
     {
-        if (ViewModel.IsBusy)
+        var shouldSpin = ViewModel.IsRefreshIconSpinning;
+        if (shouldSpin != _isRefreshIconSpinning)
         {
-            _refreshIconSpinStoryboard.Begin();
+            _isRefreshIconSpinning = shouldSpin;
+            if (shouldSpin)
+            {
+                _refreshIconSpinStoryboard.Begin();
+            }
+            else
+            {
+                _refreshIconSpinStoryboard.Stop();
+                RefreshIconRotation.Angle = 0;
+            }
+        }
+
+        RefreshPendingBadge.Visibility = ViewModel.ShouldShowPendingRefreshBadge
+            ? Visibility.Visible
+            : Visibility.Collapsed;
+    }
+
+    private bool IsUserOperatingWindow() =>
+        _isWindowActivated &&
+        AppWindow.IsVisible &&
+        AppWindow.Presenter is not OverlappedPresenter { State: OverlappedPresenterState.Minimized };
+
+    private void MainWindow_Activated(object sender, WindowActivatedEventArgs args)
+    {
+        _isWindowActivated = args.WindowActivationState != WindowActivationState.Deactivated;
+        UpdateUserOperatingState();
+    }
+
+    private void AppWindow_Changed(AppWindow sender, AppWindowChangedEventArgs args)
+    {
+        if (args.DidVisibilityChange || args.DidPresenterChange)
+        {
+            UpdateUserOperatingState();
+        }
+    }
+
+    private async void UpdateUserOperatingState()
+    {
+        if (_lifetime.IsCancellationRequested)
+        {
             return;
         }
 
-        _refreshIconSpinStoryboard.Stop();
-        RefreshIconRotation.Angle = 0;
+        try
+        {
+            await ViewModel.SetUserOperatingAsync(IsUserOperatingWindow(), _lifetime.Token);
+        }
+        catch (OperationCanceledException) when (_lifetime.IsCancellationRequested)
+        {
+        }
     }
 
     private void ConfigureRefreshIconAnimation()
@@ -2350,6 +2414,8 @@ public sealed partial class MainWindow : Window
     private void MainWindow_Closed(object sender, WindowEventArgs args)
     {
         Closed -= MainWindow_Closed;
+        Activated -= MainWindow_Activated;
+        AppWindow.Changed -= AppWindow_Changed;
         CloseSettingsPage();
         RootGrid.ActualThemeChanged -= RootGrid_ActualThemeChanged;
         ViewModel.Articles.CollectionChanged -= Articles_CollectionChanged;
@@ -2378,14 +2444,26 @@ public sealed partial class MainWindow : Window
         _lifetime.Dispose();
     }
 
-    private void RefreshTimer_Tick(object? sender, object e)
+    private async void RefreshTimer_Tick(object? sender, object e)
     {
-        if (ViewModel.Feeds.Count > 0 && ViewModel.RefreshCommand.CanExecute(null))
+        if (ViewModel.Feeds.Count == 0)
         {
-            DiagnosticLog.Information(
-                "refresh.timer_triggered",
-                new { feedCount = ViewModel.Feeds.Count });
-            ViewModel.RefreshCommand.Execute(null);
+            return;
+        }
+
+        DiagnosticLog.Information(
+            "refresh.timer_triggered",
+            new
+            {
+                feedCount = ViewModel.Feeds.Count,
+                isUserOperating = IsUserOperatingWindow()
+            });
+        try
+        {
+            await ViewModel.TriggerAutoRefreshAsync(_lifetime.Token);
+        }
+        catch (OperationCanceledException) when (_lifetime.IsCancellationRequested)
+        {
         }
     }
 }

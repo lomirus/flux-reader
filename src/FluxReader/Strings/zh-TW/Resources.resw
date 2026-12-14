@@ -158,4 +158,6 @@
   <data name="OpenedArticleLinksOne" xml:space="preserve"><value>已在瀏覽器中開啟 {0} 篇文章連結。</value></data>
   <data name="OpenedArticleLinksOther" xml:space="preserve"><value>已在瀏覽器中開啟 {0} 篇文章連結。</value></data>
   <data name="OpenedArticleLinksPartial" xml:space="preserve"><value>已在瀏覽器中開啟 {0}/{1} 篇文章連結。</value></data>
+  <data name="RefreshApplyPendingUpdates" xml:space="preserve"><value>已有最新內容，按一下以更新清單</value></data>
+  <data name="RefreshBackgroundFetching" xml:space="preserve"><value>正在背景擷取更新，按一下即可在完成後更新清單</value></data>
 </root>

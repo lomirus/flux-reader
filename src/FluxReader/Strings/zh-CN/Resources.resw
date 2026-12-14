@@ -158,4 +158,6 @@
   <data name="OpenedArticleLinksOne" xml:space="preserve"><value>已在浏览器中打开 {0} 篇文章链接。</value></data>
   <data name="OpenedArticleLinksOther" xml:space="preserve"><value>已在浏览器中打开 {0} 篇文章链接。</value></data>
   <data name="OpenedArticleLinksPartial" xml:space="preserve"><value>已在浏览器中打开 {0}/{1} 篇文章链接。</value></data>
+  <data name="RefreshApplyPendingUpdates" xml:space="preserve"><value>已有最新内容，点击更新列表</value></data>
+  <data name="RefreshBackgroundFetching" xml:space="preserve"><value>正在后台拉取更新，点击后将在拉取完成后更新列表</value></data>
 </root>
