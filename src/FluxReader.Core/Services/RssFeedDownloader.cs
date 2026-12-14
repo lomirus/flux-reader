@@ -81,7 +81,12 @@ public sealed class RssFeedDownloader(HttpClient httpClient, RssFeedParser parse
             return (feed, nextState, null, false);
         }
 
-        var catchUpStartedAt = previous.CatchUpStartedAt ?? DateTimeOffset.UtcNow;
+        DateTimeOffset? catchUpStartedAt = previous switch
+        {
+            { CatchUpStartedAt: { } startedAt } => startedAt,
+            { CatchUpPending: true } => null,
+            _ => DateTimeOffset.UtcNow
+        };
         if (await ContainsBoundaryAsync(feed, checkpointIds, catchUpStartedAt, hasKnownArticleAsync, cancellationToken))
         {
             return (feed, nextState, null, false);
@@ -265,7 +270,7 @@ public sealed class RssFeedDownloader(HttpClient httpClient, RssFeedParser parse
     private static async Task<bool> ContainsBoundaryAsync(
         ParsedFeed feed,
         HashSet<string> checkpointIds,
-        DateTimeOffset catchUpStartedAt,
+        DateTimeOffset? catchUpStartedAt,
         Func<IReadOnlyCollection<string>, DateTimeOffset, CancellationToken, Task<bool>>? hasKnownArticleAsync,
         CancellationToken cancellationToken)
     {
@@ -274,7 +279,7 @@ public sealed class RssFeedDownloader(HttpClient httpClient, RssFeedParser parse
             return true;
         }
 
-        if (hasKnownArticleAsync is null || feed.Articles.Count == 0)
+        if (hasKnownArticleAsync is null || catchUpStartedAt is not { } cutoff || feed.Articles.Count == 0)
         {
             return false;
         }
@@ -285,7 +290,7 @@ public sealed class RssFeedDownloader(HttpClient httpClient, RssFeedParser parse
             .Distinct(StringComparer.Ordinal)
             .ToArray();
         return articleIds.Length > 0 &&
-               await hasKnownArticleAsync(articleIds, catchUpStartedAt, cancellationToken);
+               await hasKnownArticleAsync(articleIds, cutoff, cancellationToken);
     }
 
     private static bool ContainsCheckpoint(ParsedFeed feed, HashSet<string> checkpointIds) =>

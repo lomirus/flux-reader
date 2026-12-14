@@ -216,6 +216,39 @@ public sealed class RssFeedDownloaderTests
     }
 
     [TestMethod]
+    public async Task DownloadAsync_SkipsDbHistoryCutoffWhenLegacyPendingCatchUpHasNoStartTimestamp()
+    {
+        var requestedPages = new List<int>();
+        var dbLookupCalled = false;
+        using var client = new HttpClient(new FeedHandler(request =>
+        {
+            var query = request.RequestUri!.Query;
+            var page = query.Length == 0 ? 1 : int.Parse(query.AsSpan("?page=".Length), System.Globalization.CultureInfo.InvariantCulture);
+            requestedPages.Add(page);
+            return page switch
+            {
+                1 => Rss("<atom:link rel='next' href='?page=2'/>", "already-saved-on-pass-1"),
+                _ => Rss("<atom:link rel='next' href='?page=3'/>", "missed", "checkpoint")
+            };
+        }));
+        var downloader = new RssFeedDownloader(client, new RssFeedParser(key => key.ToString()));
+        Task<bool> HasKnownArticleAsync(IReadOnlyCollection<string> ids, DateTimeOffset _, CancellationToken __)
+        {
+            dbLookupCalled = true;
+            return Task.FromResult(ids.Contains("already-saved-on-pass-1"));
+        }
+
+        var legacyPending = new FeedSyncState(LatestEntryId: "checkpoint", CatchUpPending: true, PageBudget: 20, CatchUpStartedAt: null);
+        var result = await downloader.DownloadAsync(FeedUri, null, null, legacyPending, HasKnownArticleAsync);
+
+        Assert.IsFalse(dbLookupCalled);
+        CollectionAssert.AreEqual(new[] { 1, 2 }, requestedPages);
+        CollectionAssert.AreEqual(new[] { "already-saved-on-pass-1", "missed", "checkpoint" }, result.Feed!.Articles.Select(article => article.ExternalId).ToArray());
+        Assert.IsFalse(result.SyncState!.CatchUpPending);
+        Assert.AreEqual("already-saved-on-pass-1", result.SyncState.LatestEntryId);
+    }
+
+    [TestMethod]
     public async Task DownloadAsync_ReconnectsWhenLatestEntryWasDeleted()
     {
         var requests = new List<string>();
