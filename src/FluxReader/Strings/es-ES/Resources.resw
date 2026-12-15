@@ -160,4 +160,7 @@
   <data name="OpenedArticleLinksPartial" xml:space="preserve"><value>Se abrieron {0} de {1} enlaces de artículos en el navegador.</value></data>
   <data name="RefreshApplyPendingUpdates" xml:space="preserve"><value>Actualizaciones listas: haz clic para actualizar la lista</value></data>
   <data name="RefreshBackgroundFetching" xml:space="preserve"><value>Buscando actualizaciones en segundo plano: haz clic para actualizar al terminar</value></data>
+  <data name="Reading" xml:space="preserve"><value>Lectura</value></data>
+  <data name="MarkArticlesReadOnOpenAll" xml:space="preserve"><value>Marcar como leídos al abrir todos en el navegador</value></data>
+  <data name="MarkArticlesReadOnOpenAllDescription" xml:space="preserve"><value>Marca automáticamente como leídos todos los artículos abiertos al usar «Abrir todos los artículos en el navegador».</value></data>
 </root>

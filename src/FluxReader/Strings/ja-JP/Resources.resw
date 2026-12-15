@@ -160,4 +160,7 @@
   <data name="OpenedArticleLinksPartial" xml:space="preserve"><value>{1} 件中 {0} 件の記事リンクをブラウザーで開きました。</value></data>
   <data name="RefreshApplyPendingUpdates" xml:space="preserve"><value>最新データがあります。クリックして一覧を更新</value></data>
   <data name="RefreshBackgroundFetching" xml:space="preserve"><value>バックグラウンドで更新を取得中です。クリックすると完了後に一覧を更新します</value></data>
+  <data name="Reading" xml:space="preserve"><value>閲覧</value></data>
+  <data name="MarkArticlesReadOnOpenAll" xml:space="preserve"><value>すべての記事をブラウザーで開いたら既読にする</value></data>
+  <data name="MarkArticlesReadOnOpenAllDescription" xml:space="preserve"><value>「すべての記事をブラウザーで開く」でページを開いた後、開かれた記事をすべて自動的に既読にします。</value></data>
 </root>

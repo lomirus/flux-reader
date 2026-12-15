@@ -77,7 +77,8 @@ public sealed record AppSettings(
     bool LoadExternalArticleStylesheets = false,
     ProxyMode ProxyMode = ProxyMode.System,
     string CustomProxyAddress = "",
-    bool ShowUnreadOnly = false)
+    bool ShowUnreadOnly = false,
+    bool MarkArticlesReadWhenOpeningAllInBrowser = false)
 {
     public AppSettings Normalize()
     {

@@ -58,4 +58,45 @@ public sealed class ArticleLinkResolverTests
 
         Assert.IsEmpty(links);
     }
+
+    [TestMethod]
+    public void GroupByOpenableLink_PreservesOrderFiltersInvalidAndGroupsDuplicates()
+    {
+        var articles = new[]
+        {
+            (Id: 1, Link: (string?)"https://example.com/1"),
+            (Id: 2, Link: (string?)null),
+            (Id: 3, Link: (string?)""),
+            (Id: 4, Link: (string?)"file:///C:/test.txt"),
+            (Id: 5, Link: (string?)" https://example.com/2 "),
+            (Id: 6, Link: (string?)"https://example.com/1"),
+            (Id: 7, Link: (string?)"http://example.com/3"),
+            (Id: 8, Link: (string?)"https://EXAMPLE.com/2")
+        };
+
+        var groups = ArticleLinkResolver.GroupByOpenableLink(articles, article => article.Link);
+
+        Assert.HasCount(3, groups);
+        Assert.AreEqual("https://example.com/1", groups[0].Uri.AbsoluteUri);
+        CollectionAssert.AreEqual(new[] { 1, 6 }, groups[0].Items.Select(article => article.Id).ToArray());
+        Assert.AreEqual("https://example.com/2", groups[1].Uri.AbsoluteUri);
+        CollectionAssert.AreEqual(new[] { 5, 8 }, groups[1].Items.Select(article => article.Id).ToArray());
+        Assert.AreEqual("http://example.com/3", groups[2].Uri.AbsoluteUri);
+        CollectionAssert.AreEqual(new[] { 7 }, groups[2].Items.Select(article => article.Id).ToArray());
+    }
+
+    [TestMethod]
+    public void GroupByOpenableLink_ReturnsEmptyWhenNoValidLinks()
+    {
+        var articles = new[]
+        {
+            (Id: 1, Link: (string?)null),
+            (Id: 2, Link: (string?)""),
+            (Id: 3, Link: (string?)"mailto:a@b.com")
+        };
+
+        var groups = ArticleLinkResolver.GroupByOpenableLink(articles, article => article.Link);
+
+        Assert.IsEmpty(groups);
+    }
 }

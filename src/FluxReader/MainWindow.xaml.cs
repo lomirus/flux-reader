@@ -1425,8 +1425,8 @@ public sealed partial class MainWindow : Window
             return;
         }
 
-        var links = ViewModel.GetCurrentArticleLinks();
-        if (links.Count == 0)
+        var targets = ViewModel.GetCurrentArticleLinkTargets();
+        if (targets.Count == 0)
         {
             ViewModel.NotifyNoCurrentArticleLinks();
             return;
@@ -1435,13 +1435,20 @@ public sealed partial class MainWindow : Window
         OpenCurrentListInBrowserButton.IsEnabled = false;
         try
         {
-            if (links.Count >= OpenAllLinksConfirmationThreshold &&
-                !await ConfirmOpenArticleLinksAsync(links.Count))
+            if (targets.Count >= OpenAllLinksConfirmationThreshold &&
+                !await ConfirmOpenArticleLinksAsync(targets.Count))
             {
                 return;
             }
 
-            await ViewModel.OpenArticleLinksAsync(links, _lifetime.Token);
+            await ViewModel.OpenArticleLinksAsync(
+                targets,
+                _settings.MarkArticlesReadWhenOpeningAllInBrowser,
+                _lifetime.Token);
+            if (ViewModel.SelectedArticle is null)
+            {
+                HideArticleReader();
+            }
         }
         finally
         {
@@ -1519,6 +1526,7 @@ public sealed partial class MainWindow : Window
             _settings.RefreshConcurrencyLimit,
             _settings.RequestTimeoutSeconds,
             _settings.LoadExternalArticleStylesheets,
+            _settings.MarkArticlesReadWhenOpeningAllInBrowser,
             _settings.ProxyMode,
             _settings.CustomProxyAddress);
         settingsPage.BackRequested += OverlayPage_BackRequested;
@@ -1528,6 +1536,8 @@ public sealed partial class MainWindow : Window
         settingsPage.RefreshConcurrencyLimitChanged += SettingsPage_RefreshConcurrencyLimitChanged;
         settingsPage.RequestTimeoutChanged += SettingsPage_RequestTimeoutChanged;
         settingsPage.ExternalStylesheetsChanged += SettingsPage_ExternalStylesheetsChanged;
+        settingsPage.MarkArticlesReadWhenOpeningAllInBrowserChanged +=
+            SettingsPage_MarkArticlesReadWhenOpeningAllInBrowserChanged;
         settingsPage.ProxyChanged += SettingsPage_ProxyChanged;
         settingsPage.ImportSubscriptionsRequested += SettingsPage_ImportSubscriptionsRequested;
         settingsPage.ExportSubscriptionsRequested += SettingsPage_ExportSubscriptionsRequested;
@@ -1606,6 +1616,16 @@ public sealed partial class MainWindow : Window
         };
         await SaveSettingsAsync();
         await RenderSelectedArticleAsync();
+    }
+
+    private async void SettingsPage_MarkArticlesReadWhenOpeningAllInBrowserChanged(object? sender, EventArgs e)
+    {
+        var settingsPage = (SettingsPage)sender!;
+        _settings = _settings with
+        {
+            MarkArticlesReadWhenOpeningAllInBrowser = settingsPage.MarkArticlesReadWhenOpeningAllInBrowser
+        };
+        await SaveSettingsAsync();
     }
 
     private async void SettingsPage_ProxyChanged(object? sender, EventArgs e)
@@ -1802,6 +1822,8 @@ public sealed partial class MainWindow : Window
             settingsPage.RefreshConcurrencyLimitChanged -= SettingsPage_RefreshConcurrencyLimitChanged;
             settingsPage.RequestTimeoutChanged -= SettingsPage_RequestTimeoutChanged;
             settingsPage.ExternalStylesheetsChanged -= SettingsPage_ExternalStylesheetsChanged;
+            settingsPage.MarkArticlesReadWhenOpeningAllInBrowserChanged -=
+                SettingsPage_MarkArticlesReadWhenOpeningAllInBrowserChanged;
             settingsPage.ProxyChanged -= SettingsPage_ProxyChanged;
             settingsPage.ImportSubscriptionsRequested -= SettingsPage_ImportSubscriptionsRequested;
             settingsPage.ExportSubscriptionsRequested -= SettingsPage_ExportSubscriptionsRequested;

@@ -138,6 +138,42 @@
                 </Border>
 
                 <TextBlock
+                    x:Name="ReadingHeaderText"
+                    Margin="0,12,0,0"
+                    FontSize="14"
+                    FontWeight="SemiBold" />
+
+                <Border
+                    Padding="20"
+                    Background="{ThemeResource CardBackgroundFillColorDefaultBrush}"
+                    BorderBrush="{ThemeResource CardStrokeColorDefaultBrush}"
+                    BorderThickness="1"
+                    CornerRadius="8">
+                    <Grid ColumnSpacing="24">
+                        <Grid.ColumnDefinitions>
+                            <ColumnDefinition Width="*" />
+                            <ColumnDefinition Width="Auto" />
+                        </Grid.ColumnDefinitions>
+                        <StackPanel VerticalAlignment="Center" Spacing="4">
+                            <TextBlock x:Name="MarkArticlesReadOnOpenAllTitleText" FontWeight="SemiBold" />
+                            <TextBlock
+                                x:Name="MarkArticlesReadOnOpenAllDescriptionText"
+                                HorizontalAlignment="Left"
+                                MaxWidth="460"
+                                Opacity="0.65"
+                                TextWrapping="Wrap" />
+                        </StackPanel>
+                        <ToggleSwitch
+                            x:Name="MarkArticlesReadOnOpenAllToggleSwitch"
+                            Grid.Column="1"
+                            MinWidth="0"
+                            HorizontalAlignment="Right"
+                            VerticalAlignment="Center"
+                            Toggled="MarkArticlesReadOnOpenAllToggleSwitch_Toggled" />
+                    </Grid>
+                </Border>
+
+                <TextBlock
                     x:Name="NetworkHeaderText"
                     Margin="0,12,0,0"
                     FontSize="14"

@@ -49,6 +49,8 @@ public sealed partial class SettingsPage : Page
 
     public event EventHandler? ExternalStylesheetsChanged;
 
+    public event EventHandler? MarkArticlesReadWhenOpeningAllInBrowserChanged;
+
     public event EventHandler? ProxyChanged;
 
     public event EventHandler? ImportSubscriptionsRequested;
@@ -67,6 +69,8 @@ public sealed partial class SettingsPage : Page
 
     public bool LoadExternalArticleStylesheets => ExternalStylesheetsToggleSwitch.IsOn;
 
+    public bool MarkArticlesReadWhenOpeningAllInBrowser => MarkArticlesReadOnOpenAllToggleSwitch.IsOn;
+
     public ProxyMode SelectedProxyMode => ProxyModeSelector.SelectedIndex switch
     {
         0 => ProxyMode.Disabled,
@@ -81,6 +85,7 @@ public sealed partial class SettingsPage : Page
         int refreshConcurrencyLimit,
         int requestTimeoutSeconds,
         bool loadExternalArticleStylesheets,
+        bool markArticlesReadWhenOpeningAllInBrowser,
         ProxyMode proxyMode,
         string customProxyAddress)
     {
@@ -93,6 +98,7 @@ public sealed partial class SettingsPage : Page
         _requestTimeoutSeconds = requestTimeoutSeconds;
         RequestTimeoutNumberBox.Value = requestTimeoutSeconds;
         ExternalStylesheetsToggleSwitch.IsOn = loadExternalArticleStylesheets;
+        MarkArticlesReadOnOpenAllToggleSwitch.IsOn = markArticlesReadWhenOpeningAllInBrowser;
         _customProxyAddress = customProxyAddress;
         CustomProxyAddressTextBox.Text = _customProxyAddress;
         ProxyModeSelector.SelectedIndex = proxyMode switch
@@ -150,6 +156,12 @@ public sealed partial class SettingsPage : Page
         AutomationProperties.SetName(
             ExternalStylesheetsToggleSwitch,
             localization.GetString("LoadExternalStylesheets"));
+        ReadingHeaderText.Text = localization.GetString("Reading");
+        MarkArticlesReadOnOpenAllTitleText.Text = localization.GetString("MarkArticlesReadOnOpenAll");
+        MarkArticlesReadOnOpenAllDescriptionText.Text = localization.GetString("MarkArticlesReadOnOpenAllDescription");
+        AutomationProperties.SetName(
+            MarkArticlesReadOnOpenAllToggleSwitch,
+            localization.GetString("MarkArticlesReadOnOpenAll"));
         NetworkHeaderText.Text = localization.GetString("Network");
         ProxyTitleText.Text = localization.GetString("Proxy");
         ProxyDescriptionText.Text = localization.GetString("ProxyDescription");
@@ -281,6 +293,14 @@ public sealed partial class SettingsPage : Page
         if (_initialized)
         {
             ExternalStylesheetsChanged?.Invoke(this, EventArgs.Empty);
+        }
+    }
+
+    private void MarkArticlesReadOnOpenAllToggleSwitch_Toggled(object sender, RoutedEventArgs e)
+    {
+        if (_initialized)
+        {
+            MarkArticlesReadWhenOpeningAllInBrowserChanged?.Invoke(this, EventArgs.Empty);
         }
     }
 

@@ -160,4 +160,7 @@
   <data name="OpenedArticleLinksPartial" xml:space="preserve"><value>已在浏览器中打开 {0}/{1} 篇文章链接。</value></data>
   <data name="RefreshApplyPendingUpdates" xml:space="preserve"><value>已有最新内容，点击更新列表</value></data>
   <data name="RefreshBackgroundFetching" xml:space="preserve"><value>正在后台拉取更新，点击后将在拉取完成后更新列表</value></data>
+  <data name="Reading" xml:space="preserve"><value>阅读</value></data>
+  <data name="MarkArticlesReadOnOpenAll" xml:space="preserve"><value>打开所有文章后标为已读</value></data>
+  <data name="MarkArticlesReadOnOpenAllDescription" xml:space="preserve"><value>使用“在浏览器中打开所有文章”打开文章页面后，自动将所有被打开的文章标记为已读。</value></data>
 </root>

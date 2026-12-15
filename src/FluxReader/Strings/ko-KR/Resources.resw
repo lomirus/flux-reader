@@ -160,4 +160,7 @@
   <data name="OpenedArticleLinksPartial" xml:space="preserve"><value>브라우저에서 글 링크 {1}개 중 {0}개를 열었습니다.</value></data>
   <data name="RefreshApplyPendingUpdates" xml:space="preserve"><value>최신 업데이트가 준비되었습니다. 클릭하여 목록 업데이트</value></data>
   <data name="RefreshBackgroundFetching" xml:space="preserve"><value>백그라운드에서 업데이트를 가져오는 중입니다. 클릭하면 완료 후 목록을 업데이트합니다</value></data>
+  <data name="Reading" xml:space="preserve"><value>읽기</value></data>
+  <data name="MarkArticlesReadOnOpenAll" xml:space="preserve"><value>브라우저에서 모두 연 후 읽음으로 표시</value></data>
+  <data name="MarkArticlesReadOnOpenAllDescription" xml:space="preserve"><value>“브라우저에서 모든 글 열기”로 페이지를 연 후 열린 모든 글을 자동으로 읽음으로 표시합니다.</value></data>
 </root>

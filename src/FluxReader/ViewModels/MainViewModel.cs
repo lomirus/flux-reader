@@ -814,8 +814,8 @@ public sealed partial class MainViewModel : ObservableObject
         await Launcher.LaunchUriAsync(uri);
     }
 
-    public IReadOnlyList<Uri> GetCurrentArticleLinks() =>
-        ArticleLinkResolver.GetOpenableLinks(Articles.Select(article => article.Link));
+    public IReadOnlyList<OpenableArticleLink<Article>> GetCurrentArticleLinkTargets() =>
+        ArticleLinkResolver.GroupByOpenableLink(Articles, article => article.Link);
 
     public void NotifyNoCurrentArticleLinks() =>
         ShowStatus(
@@ -823,19 +823,21 @@ public sealed partial class MainViewModel : ObservableObject
             StatusNotificationSeverity.Warning);
 
     public async Task OpenArticleLinksAsync(
-        IReadOnlyList<Uri> links,
+        IReadOnlyList<OpenableArticleLink<Article>> targets,
+        bool markOpenedAsRead = false,
         CancellationToken cancellationToken = default)
     {
-        ArgumentNullException.ThrowIfNull(links);
+        ArgumentNullException.ThrowIfNull(targets);
 
-        if (links.Count == 0)
+        if (targets.Count == 0)
         {
             NotifyNoCurrentArticleLinks();
             return;
         }
 
         var openedCount = 0;
-        foreach (var uri in links)
+        var openedArticles = markOpenedAsRead ? new List<Article>() : null;
+        foreach (var target in targets)
         {
             if (cancellationToken.IsCancellationRequested)
             {
@@ -844,9 +846,10 @@ public sealed partial class MainViewModel : ObservableObject
 
             try
             {
-                if (await Launcher.LaunchUriAsync(uri))
+                if (await Launcher.LaunchUriAsync(target.Uri))
                 {
                     openedCount++;
+                    openedArticles?.AddRange(target.Items);
                 }
             }
             catch (Exception exception)
@@ -855,10 +858,21 @@ public sealed partial class MainViewModel : ObservableObject
                     "articles.open_in_browser_failed",
                     new
                     {
-                        host = uri.Host,
+                        host = target.Uri.Host,
                         error = exception.Message
                     });
             }
+        }
+
+        if (cancellationToken.IsCancellationRequested)
+        {
+            return;
+        }
+
+        var markedRead = false;
+        if (openedArticles is { Count: > 0 })
+        {
+            markedRead = await MarkOpenedArticlesReadAsync(openedArticles, cancellationToken);
         }
 
         if (cancellationToken.IsCancellationRequested)
@@ -872,10 +886,10 @@ public sealed partial class MainViewModel : ObservableObject
                 _localization.GetString("OpenArticleLinksFailed"),
                 StatusNotificationSeverity.Warning);
         }
-        else if (openedCount < links.Count)
+        else if (openedCount < targets.Count)
         {
             ShowStatus(
-                _localization.Format("OpenedArticleLinksPartial", openedCount, links.Count),
+                _localization.Format("OpenedArticleLinksPartial", openedCount, targets.Count),
                 StatusNotificationSeverity.Warning);
         }
         else
@@ -884,6 +898,128 @@ public sealed partial class MainViewModel : ObservableObject
                 _localization.FormatOpenedArticleLinks(openedCount),
                 StatusNotificationSeverity.Success);
         }
+
+        if (markedRead && Articles.Count == 0 && _refreshCoordinator.ConsumePendingUpdate())
+        {
+            NotifyRefreshStateChanged();
+            await ApplyPendingRefreshBatchesAsync(
+                reloadArticles: true,
+                showStatusNotification: true,
+                cancellationToken: cancellationToken);
+        }
+    }
+
+    private async Task<bool> MarkOpenedArticlesReadAsync(
+        IReadOnlyList<Article> openedArticles,
+        CancellationToken cancellationToken)
+    {
+        var distinctOpenedArticles = openedArticles
+            .DistinctBy(article => article.Id)
+            .ToArray();
+        var openedArticleIds = distinctOpenedArticles
+            .Select(article => article.Id)
+            .ToHashSet();
+
+        var liveArticlesById = BuildArticleLookup(Articles);
+        var unreadToPersist = distinctOpenedArticles
+            .Select(article => liveArticlesById.GetValueOrDefault(article.Id, article))
+            .Where(article => !article.IsRead)
+            .ToArray();
+
+        if (unreadToPersist.Length > 0)
+        {
+            try
+            {
+                await _repository.MarkArticlesReadAsync(
+                    unreadToPersist.Select(article => article.Id).ToArray(),
+                    cancellationToken);
+            }
+            catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+            {
+                return false;
+            }
+            catch (Exception exception)
+            {
+                DiagnosticLog.Error(
+                    "articles.mark_opened_read_failed",
+                    exception,
+                    new { articleCount = unreadToPersist.Length });
+                return false;
+            }
+
+            liveArticlesById = BuildArticleLookup(Articles);
+            var newlyReadArticles = new List<Article>(unreadToPersist.Length);
+            foreach (var article in unreadToPersist)
+            {
+                var liveArticle = liveArticlesById.GetValueOrDefault(article.Id, article);
+                if (!liveArticle.IsRead)
+                {
+                    liveArticle.IsRead = true;
+                    newlyReadArticles.Add(liveArticle);
+                }
+
+                if (!ReferenceEquals(liveArticle, article))
+                {
+                    article.IsRead = true;
+                }
+            }
+
+            foreach (var unreadGroup in newlyReadArticles.GroupBy(article => article.FeedId))
+            {
+                var feed = Feeds.FirstOrDefault(item => item.Id == unreadGroup.Key);
+                if (feed is not null)
+                {
+                    feed.UnreadCount = Math.Max(0, feed.UnreadCount - unreadGroup.Count());
+                }
+            }
+
+            UnreadTotal = Feeds.Sum(feed => feed.UnreadCount);
+        }
+
+        if (CurrentFilter == ArticleFilter.Unread)
+        {
+            var removedAny = false;
+            if (Articles.Count > 0 && Articles.All(article => openedArticleIds.Contains(article.Id)))
+            {
+                Articles.Clear();
+                removedAny = true;
+            }
+            else
+            {
+                for (var index = Articles.Count - 1; index >= 0; index--)
+                {
+                    if (openedArticleIds.Contains(Articles[index].Id))
+                    {
+                        Articles.RemoveAt(index);
+                        removedAny = true;
+                    }
+                }
+            }
+
+            if (SelectedArticle is { } selectedArticle &&
+                openedArticleIds.Contains(selectedArticle.Id))
+            {
+                SelectedArticle = null;
+            }
+
+            if (removedAny || unreadToPersist.Length > 0)
+            {
+                UpdateArticleCount(Articles.Count(article => !article.IsRead));
+            }
+        }
+
+        return true;
+    }
+
+    private static Dictionary<long, Article> BuildArticleLookup(IEnumerable<Article> articles)
+    {
+        var lookup = new Dictionary<long, Article>();
+        foreach (var article in articles)
+        {
+            lookup.TryAdd(article.Id, article);
+        }
+
+        return lookup;
     }
 
     public async Task<bool> DeleteFeedsAsync(

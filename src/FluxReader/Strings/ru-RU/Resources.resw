@@ -160,4 +160,7 @@
   <data name="OpenedArticleLinksPartial" xml:space="preserve"><value>Открыто ссылок на статьи в браузере: {0} из {1}.</value></data>
   <data name="RefreshApplyPendingUpdates" xml:space="preserve"><value>Обновления готовы — нажмите, чтобы обновить список</value></data>
   <data name="RefreshBackgroundFetching" xml:space="preserve"><value>Загрузка обновлений в фоне — нажмите, чтобы обновить список после завершения</value></data>
+  <data name="Reading" xml:space="preserve"><value>Чтение</value></data>
+  <data name="MarkArticlesReadOnOpenAll" xml:space="preserve"><value>Отмечать как прочитанные после открытия всех в браузере</value></data>
+  <data name="MarkArticlesReadOnOpenAllDescription" xml:space="preserve"><value>Автоматически отмечает все открытые статьи как прочитанные при использовании «Открыть все статьи в браузере».</value></data>
 </root>
