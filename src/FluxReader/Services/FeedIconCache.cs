@@ -85,9 +85,11 @@ internal sealed class FeedIconCache
                 extension = ".svg";
                 break;
             case IconFormat.Png:
+                bytes = await DownscaleRasterIconIfNeededAsync(bytes, BitmapEncoder.PngEncoderId);
                 extension = ".png";
                 break;
             case IconFormat.Jpeg:
+                bytes = await DownscaleRasterIconIfNeededAsync(bytes, BitmapEncoder.JpegEncoderId);
                 extension = ".jpg";
                 break;
             case IconFormat.Ico:
@@ -239,17 +241,39 @@ internal sealed class FeedIconCache
         return output.ToArray();
     }
 
-    private static async Task<byte[]> ConvertIcoToPngAsync(byte[] bytes)
+    private static async Task<byte[]> DownscaleRasterIconIfNeededAsync(byte[] bytes, Guid encoderId)
     {
-        using var input = new InMemoryRandomAccessStream();
-        using (var writer = new DataWriter(input))
+        using var input = await CreateMemoryStreamAsync(bytes);
+        var decoder = await BitmapDecoder.CreateAsync(input);
+        var bounded = IconDecodeSizeCalculator.CalculateBoundedDimensions(
+            decoder.PixelWidth,
+            decoder.PixelHeight);
+        if (bounded is not { } targetSize)
         {
-            writer.WriteBytes(bytes);
-            await writer.StoreAsync();
-            writer.DetachStream();
+            return bytes;
         }
 
-        input.Seek(0);
+        var alphaMode = encoderId == BitmapEncoder.JpegEncoderId
+            ? BitmapAlphaMode.Ignore
+            : BitmapAlphaMode.Premultiplied;
+        var transform = new BitmapTransform
+        {
+            ScaledWidth = targetSize.Width,
+            ScaledHeight = targetSize.Height,
+            InterpolationMode = BitmapInterpolationMode.Fant
+        };
+        using var bitmap = await decoder.GetSoftwareBitmapAsync(
+            BitmapPixelFormat.Bgra8,
+            alphaMode,
+            transform,
+            ExifOrientationMode.RespectExifOrientation,
+            ColorManagementMode.DoNotColorManage);
+        return await EncodeSoftwareBitmapAsync(bitmap, encoderId);
+    }
+
+    private static async Task<byte[]> ConvertIcoToPngAsync(byte[] bytes)
+    {
+        using var input = await CreateMemoryStreamAsync(bytes);
         var decoder = await BitmapDecoder.CreateAsync(input);
         var frame = await decoder.GetFrameAsync(0);
         var largestArea = (ulong)frame.PixelWidth * frame.PixelHeight;
@@ -264,11 +288,53 @@ internal sealed class FeedIconCache
             }
         }
 
-        using var bitmap = await frame.GetSoftwareBitmapAsync(
-            BitmapPixelFormat.Bgra8,
-            BitmapAlphaMode.Premultiplied);
+        var bounded = IconDecodeSizeCalculator.CalculateBoundedDimensions(
+            frame.PixelWidth,
+            frame.PixelHeight);
+        using var bitmap = bounded is { } targetSize
+            ? await frame.GetSoftwareBitmapAsync(
+                BitmapPixelFormat.Bgra8,
+                BitmapAlphaMode.Premultiplied,
+                new BitmapTransform
+                {
+                    ScaledWidth = targetSize.Width,
+                    ScaledHeight = targetSize.Height,
+                    InterpolationMode = BitmapInterpolationMode.Fant
+                },
+                ExifOrientationMode.RespectExifOrientation,
+                ColorManagementMode.DoNotColorManage)
+            : await frame.GetSoftwareBitmapAsync(
+                BitmapPixelFormat.Bgra8,
+                BitmapAlphaMode.Premultiplied);
+        return await EncodeSoftwareBitmapAsync(bitmap, BitmapEncoder.PngEncoderId);
+    }
+
+    private static async Task<InMemoryRandomAccessStream> CreateMemoryStreamAsync(byte[] bytes)
+    {
+        var stream = new InMemoryRandomAccessStream();
+        try
+        {
+            using (var writer = new DataWriter(stream))
+            {
+                writer.WriteBytes(bytes);
+                await writer.StoreAsync();
+                writer.DetachStream();
+            }
+
+            stream.Seek(0);
+            return stream;
+        }
+        catch
+        {
+            stream.Dispose();
+            throw;
+        }
+    }
+
+    private static async Task<byte[]> EncodeSoftwareBitmapAsync(SoftwareBitmap bitmap, Guid encoderId)
+    {
         using var output = new InMemoryRandomAccessStream();
-        var encoder = await BitmapEncoder.CreateAsync(BitmapEncoder.PngEncoderId, output);
+        var encoder = await BitmapEncoder.CreateAsync(encoderId, output);
         encoder.SetSoftwareBitmap(bitmap);
         await encoder.FlushAsync();
 

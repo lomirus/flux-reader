@@ -1,12 +1,18 @@
+using FluxReader.Core.Services;
 using Microsoft.UI.Xaml.Media;
 using Microsoft.UI.Xaml.Media.Imaging;
+using Windows.Graphics.Imaging;
 using Windows.Storage;
 
 namespace FluxReader.Services;
 
 internal static class IconImageLoader
 {
-    private static readonly Dictionary<string, ImageSource> BitmapCache = new(StringComparer.OrdinalIgnoreCase);
+    private const int CachePruneThreshold = 128;
+    private static readonly Dictionary<string, WeakReference<ImageSource>> BitmapCache =
+        new(StringComparer.OrdinalIgnoreCase);
+    private static readonly Dictionary<string, Task<ImageSource?>> PendingBitmapLoads =
+        new(StringComparer.OrdinalIgnoreCase);
 
     public static async Task<ImageSource?> LoadAsync(string? value)
     {
@@ -18,36 +24,122 @@ internal static class IconImageLoader
         }
 
         var path = uri.LocalPath;
-        var isSvg = Path.GetExtension(path).Equals(".svg", StringComparison.OrdinalIgnoreCase);
-        if (!isSvg && BitmapCache.TryGetValue(path, out var cached))
+        if (Path.GetExtension(path).Equals(".svg", StringComparison.OrdinalIgnoreCase))
         {
-            return cached;
+            return await LoadSvgAsync(path);
         }
 
+        if (BitmapCache.TryGetValue(path, out var cachedReference))
+        {
+            if (cachedReference.TryGetTarget(out var cached))
+            {
+                return cached;
+            }
+
+            BitmapCache.Remove(path);
+        }
+
+        if (PendingBitmapLoads.TryGetValue(path, out var pendingLoad))
+        {
+            return await pendingLoad;
+        }
+
+        var loadTask = LoadBitmapAsync(path);
+        PendingBitmapLoads[path] = loadTask;
+        try
+        {
+            return await loadTask;
+        }
+        finally
+        {
+            PendingBitmapLoads.Remove(path);
+        }
+    }
+
+    private static async Task<ImageSource?> LoadSvgAsync(string path)
+    {
         try
         {
             var file = await StorageFile.GetFileFromPathAsync(path);
             using var stream = await file.OpenReadAsync();
-            if (isSvg)
-            {
-                var svgSource = new SvgImageSource();
-                var status = await svgSource.SetSourceAsync(stream);
-                return status == SvgImageSourceLoadStatus.Success ? svgSource : null;
-            }
-
-            var bitmapSource = new BitmapImage();
-            await bitmapSource.SetSourceAsync(stream);
-            BitmapCache[path] = bitmapSource;
-            return bitmapSource;
+            var svgSource = new SvgImageSource();
+            var status = await svgSource.SetSourceAsync(stream);
+            return status == SvgImageSourceLoadStatus.Success ? svgSource : null;
         }
-        catch (Exception exception) when (exception is
-                                           ArgumentException or
-                                           FileNotFoundException or
-                                           IOException or
-                                           UnauthorizedAccessException or
-                                           System.Runtime.InteropServices.COMException)
+        catch (Exception exception) when (IsRecoverableLoadException(exception))
         {
             return null;
         }
     }
+
+    private static async Task<ImageSource?> LoadBitmapAsync(string path)
+    {
+        try
+        {
+            var file = await StorageFile.GetFileFromPathAsync(path);
+            using var stream = await file.OpenReadAsync();
+            var decoder = await BitmapDecoder.CreateAsync(stream);
+            var decodeSize = IconDecodeSizeCalculator.CalculateDecodePixelSize(
+                decoder.OrientedPixelWidth,
+                decoder.OrientedPixelHeight);
+            stream.Seek(0);
+
+            var bitmapSource = new BitmapImage
+            {
+                DecodePixelType = DecodePixelType.Physical
+            };
+            if (decodeSize.Width > 0)
+            {
+                bitmapSource.DecodePixelWidth = decodeSize.Width;
+            }
+
+            if (decodeSize.Height > 0)
+            {
+                bitmapSource.DecodePixelHeight = decodeSize.Height;
+            }
+
+            await bitmapSource.SetSourceAsync(stream);
+            if (BitmapCache.Count >= CachePruneThreshold)
+            {
+                PruneDeadCacheEntries();
+            }
+
+            BitmapCache[path] = new WeakReference<ImageSource>(bitmapSource);
+            return bitmapSource;
+        }
+        catch (Exception exception) when (IsRecoverableLoadException(exception))
+        {
+            return null;
+        }
+    }
+
+    private static void PruneDeadCacheEntries()
+    {
+        List<string>? deadKeys = null;
+        foreach (var pair in BitmapCache)
+        {
+            if (!pair.Value.TryGetTarget(out _))
+            {
+                deadKeys ??= [];
+                deadKeys.Add(pair.Key);
+            }
+        }
+
+        if (deadKeys is null)
+        {
+            return;
+        }
+
+        foreach (var key in deadKeys)
+        {
+            BitmapCache.Remove(key);
+        }
+    }
+
+    private static bool IsRecoverableLoadException(Exception exception) =>
+        exception is ArgumentException or
+            FileNotFoundException or
+            IOException or
+            UnauthorizedAccessException or
+            System.Runtime.InteropServices.COMException;
 }

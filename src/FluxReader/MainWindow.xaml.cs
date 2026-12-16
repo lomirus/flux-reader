@@ -65,6 +65,7 @@ public sealed partial class MainWindow : Window
     private readonly Storyboard _refreshIconSpinStoryboard = new();
     private readonly Storyboard _statusInfoBarEntranceStoryboard = new();
     private readonly Dictionary<ulong, ArticleNavigationRequest> _articleNavigations = new();
+    private readonly HashSet<ulong> _blankArticleNavigations = [];
     private ArticleNavigationRequest? _pendingArticleNavigation;
     private ArticleNavigationRequest? _articleDocument;
     private readonly ArticleStylesheetService _articleStylesheetService;
@@ -178,6 +179,7 @@ public sealed partial class MainWindow : Window
             _pendingArticleNavigation = null;
             _articleDocument = null;
             HideArticleContent();
+            ClearArticleWebViewDocument();
             return;
         }
 
@@ -313,6 +315,7 @@ public sealed partial class MainWindow : Window
         ArticleWebView.NavigationCompleted += ArticleWebView_NavigationCompleted;
         coreWebView.NewWindowRequested += ArticleWebView_NewWindowRequested;
         _articleWebViewConfigured = true;
+        UpdateArticleWebViewMemoryUsageTarget();
     }
 
     private void ArticleWebView_WebResourceRequested(
@@ -385,9 +388,10 @@ public sealed partial class MainWindow : Window
         }
 
         // WebView2 initializes itself with an empty document before the first
-        // article navigation.
+        // article navigation, and we navigate back to it when clearing the reader.
         if (args.Uri.Equals("about:blank", StringComparison.OrdinalIgnoreCase))
         {
+            _blankArticleNavigations.Add(args.NavigationId);
             return;
         }
 
@@ -473,6 +477,11 @@ public sealed partial class MainWindow : Window
         WebView2 sender,
         CoreWebView2NavigationCompletedEventArgs args)
     {
+        if (_blankArticleNavigations.Remove(args.NavigationId))
+        {
+            return;
+        }
+
         if (!_articleNavigations.Remove(args.NavigationId, out var navigation))
         {
             DiagnosticLog.Warning(
@@ -1946,6 +1955,7 @@ public sealed partial class MainWindow : Window
         ArticleWebView.IsHitTestVisible = false;
         ArticleLoadingView.Visibility = Visibility.Visible;
         ArticleLoadingProgressRing.IsActive = true;
+        UpdateArticleWebViewMemoryUsageTarget();
     }
 
     private void ShowArticleContent()
@@ -1961,6 +1971,33 @@ public sealed partial class MainWindow : Window
         ArticleLoadingView.Visibility = Visibility.Collapsed;
         ArticleWebView.IsHitTestVisible = false;
         ArticleWebView.Visibility = Visibility.Collapsed;
+        UpdateArticleWebViewMemoryUsageTarget();
+    }
+
+    private void ClearArticleWebViewDocument()
+    {
+        if (!_articleWebViewConfigured || ArticleWebView.CoreWebView2 is not { } coreWebView)
+        {
+            return;
+        }
+
+        if (!coreWebView.Source.Equals("about:blank", StringComparison.OrdinalIgnoreCase))
+        {
+            coreWebView.Navigate("about:blank");
+        }
+    }
+
+    private void UpdateArticleWebViewMemoryUsageTarget()
+    {
+        if (!_articleWebViewConfigured || ArticleWebView.CoreWebView2 is not { } coreWebView)
+        {
+            return;
+        }
+
+        var isVisible = IsWindowVisible() && ArticleWebView.Visibility == Visibility.Visible;
+        coreWebView.MemoryUsageTargetLevel = isVisible
+            ? CoreWebView2MemoryUsageTargetLevel.Normal
+            : CoreWebView2MemoryUsageTargetLevel.Low;
     }
 
     private void UpdateRefreshButtonToolTip()
@@ -1983,7 +2020,7 @@ public sealed partial class MainWindow : Window
 
     private void UpdateRefreshButtonVisualState()
     {
-        var shouldSpin = ViewModel.IsRefreshIconSpinning;
+        var shouldSpin = ViewModel.IsRefreshIconSpinning && IsWindowVisible();
         if (shouldSpin != _isRefreshIconSpinning)
         {
             _isRefreshIconSpinning = shouldSpin;
@@ -2003,10 +2040,12 @@ public sealed partial class MainWindow : Window
             : Visibility.Collapsed;
     }
 
-    private bool IsUserOperatingWindow() =>
-        _isWindowActivated &&
+    private bool IsWindowVisible() =>
         AppWindow.IsVisible &&
         AppWindow.Presenter is not OverlappedPresenter { State: OverlappedPresenterState.Minimized };
+
+    private bool IsUserOperatingWindow() =>
+        _isWindowActivated && IsWindowVisible();
 
     private void MainWindow_Activated(object sender, WindowActivatedEventArgs args)
     {
@@ -2019,6 +2058,8 @@ public sealed partial class MainWindow : Window
         if (args.DidVisibilityChange || args.DidPresenterChange)
         {
             UpdateUserOperatingState();
+            UpdateRefreshButtonVisualState();
+            UpdateArticleWebViewMemoryUsageTarget();
         }
     }
 
