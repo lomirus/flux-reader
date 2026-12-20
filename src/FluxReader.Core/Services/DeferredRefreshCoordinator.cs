@@ -3,7 +3,6 @@ namespace FluxReader.Core.Services;
 public enum AutoRefreshDecision
 {
     Ignore,
-    RunImmediateRefresh,
     StartDeferredFetch
 }
 
@@ -48,7 +47,7 @@ public sealed class DeferredRefreshCoordinator
         !isApplyingPending &&
         !(IsDeferredFetching && !HasPendingUpdate && IsActiveFetchPromoted);
 
-    public bool SetUserOperating(bool isUserOperating)
+    public bool SetUserOperating(bool isUserOperating, bool isForegroundBusy = false)
     {
         if (IsUserOperating == isUserOperating)
         {
@@ -56,7 +55,7 @@ public sealed class DeferredRefreshCoordinator
         }
 
         IsUserOperating = isUserOperating;
-        if (!isUserOperating && HasPendingUpdate)
+        if (!isUserOperating && !isForegroundBusy && HasPendingUpdate)
         {
             HasPendingUpdate = false;
             return true;
@@ -65,18 +64,11 @@ public sealed class DeferredRefreshCoordinator
         return false;
     }
 
-    public AutoRefreshDecision BeginAutoRefresh(
-        bool isForegroundBusy,
-        bool isCurrentArticleListEmpty = false)
+    public AutoRefreshDecision BeginAutoRefresh(bool isForegroundBusy)
     {
         if (isForegroundBusy || IsDeferredFetching)
         {
             return AutoRefreshDecision.Ignore;
-        }
-
-        if (!IsUserOperating || isCurrentArticleListEmpty)
-        {
-            return AutoRefreshDecision.RunImmediateRefresh;
         }
 
         IsDeferredFetching = true;
@@ -119,7 +111,8 @@ public sealed class DeferredRefreshCoordinator
 
     public DeferredFetchCompletionOutcome CompleteDeferredFetch(
         bool batchHasChanges,
-        bool isCurrentArticleListEmpty = false)
+        bool isCurrentArticleListEmpty = false,
+        bool isForegroundBusy = false)
     {
         if (!IsDeferredFetching)
         {
@@ -132,12 +125,20 @@ public sealed class DeferredRefreshCoordinator
         IsDeferredFetching = false;
         IsActiveFetchPromoted = false;
 
-        if (wasPromoted || !IsUserOperating || isCurrentArticleListEmpty)
+        if (wasPromoted)
         {
             HasPendingUpdate = false;
             return new DeferredFetchCompletionOutcome(
                 DeferredFetchCompletionDecision.ApplyNow,
-                wasPromoted);
+                WasPromotedByUser: true);
+        }
+
+        if (!isForegroundBusy && (!IsUserOperating || isCurrentArticleListEmpty))
+        {
+            HasPendingUpdate = false;
+            return new DeferredFetchCompletionOutcome(
+                DeferredFetchCompletionDecision.ApplyNow,
+                WasPromotedByUser: false);
         }
 
         if (batchHasChanges || HasPendingUpdate)
@@ -158,6 +159,8 @@ public sealed class DeferredRefreshCoordinator
         IsDeferredFetching = false;
         IsActiveFetchPromoted = false;
     }
+
+    public void MarkPendingUpdate() => HasPendingUpdate = true;
 
     public bool ConsumePendingUpdate()
     {

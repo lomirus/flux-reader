@@ -118,13 +118,29 @@ public sealed partial class MainViewModel : ObservableObject
     partial void OnIsBusyChanged(bool value)
     {
         NotifyRefreshStateChanged();
-        if (!value &&
-            _pendingRefreshBatches.Count > 0 &&
-            (_applyPendingWhenNotBusy ||
-             ((!_refreshCoordinator.IsUserOperating || Articles.Count == 0) &&
-              _refreshCoordinator.ConsumePendingUpdate())))
+        if (value || _pendingRefreshBatches.Count == 0)
         {
-            _ = ApplyPendingRefreshBatchesAsync(reloadArticles: true, showStatusNotification: true);
+            return;
+        }
+
+        if (_applyPendingWhenNotBusy)
+        {
+            _applyPendingWhenNotBusy = false;
+            _ = ApplyPendingRefreshBatchesAsync(
+                reloadArticles: true,
+                showStatusNotification: true,
+                deferIfUserOperating: false);
+            return;
+        }
+
+        if ((!_refreshCoordinator.IsUserOperating || Articles.Count == 0) &&
+            _refreshCoordinator.ConsumePendingUpdate())
+        {
+            NotifyRefreshStateChanged();
+            _ = ApplyPendingRefreshBatchesAsync(
+                reloadArticles: true,
+                showStatusNotification: true,
+                deferIfUserOperating: true);
         }
     }
 
@@ -138,20 +154,14 @@ public sealed partial class MainViewModel : ObservableObject
         bool isUserOperating,
         CancellationToken cancellationToken = default)
     {
-        var shouldApplyPending = _refreshCoordinator.SetUserOperating(isUserOperating);
-        if (shouldApplyPending && IsBusy)
-        {
-            _applyPendingWhenNotBusy = true;
-            NotifyRefreshStateChanged();
-            return;
-        }
-
+        var shouldApplyPending = _refreshCoordinator.SetUserOperating(isUserOperating, IsBusy);
         NotifyRefreshStateChanged();
         if (shouldApplyPending)
         {
             await ApplyPendingRefreshBatchesAsync(
                 reloadArticles: true,
                 showStatusNotification: true,
+                deferIfUserOperating: true,
                 cancellationToken: cancellationToken);
         }
     }
@@ -598,32 +608,14 @@ public sealed partial class MainViewModel : ObservableObject
         }
 
         var decision = _refreshCoordinator.BeginAutoRefresh(
-            IsBusy || _isApplyingPendingUpdates,
-            isCurrentArticleListEmpty: Articles.Count == 0);
+            IsBusy || _isApplyingPendingUpdates);
         NotifyRefreshStateChanged();
-        switch (decision)
+        if (decision != AutoRefreshDecision.StartDeferredFetch)
         {
-            case AutoRefreshDecision.Ignore:
-                return;
-
-            case AutoRefreshDecision.RunImmediateRefresh:
-                if (_pendingRefreshBatches.Count > 0)
-                {
-                    _refreshCoordinator.ClearPendingUpdate();
-                    NotifyRefreshStateChanged();
-                    await ApplyPendingRefreshBatchesAsync(
-                        reloadArticles: false,
-                        showStatusNotification: false,
-                        cancellationToken: cancellationToken);
-                }
-
-                await RefreshFeedsAsync(Feeds.ToArray(), cancellationToken);
-                return;
-
-            case AutoRefreshDecision.StartDeferredFetch:
-                await ExecuteDeferredAutoRefreshAsync(cancellationToken);
-                return;
+            return;
         }
+
+        await ExecuteDeferredAutoRefreshAsync(cancellationToken);
     }
 
     public Task RefreshFeedAsync(
@@ -2011,9 +2003,20 @@ public sealed partial class MainViewModel : ObservableObject
                 var feedIds = _queuedCatchUpFeedIds.ToArray();
                 _queuedCatchUpFeedIds.Clear();
 
-                var targets = new List<(Feed Feed, long RefreshVersion)>();
+                var pendingFeedIds = _pendingRefreshBatches
+                    .SelectMany(batch => batch.Outcomes)
+                    .Select(outcome => outcome.Snapshot.FeedId)
+                    .ToHashSet();
+
+                var targets = new List<DeferredRefreshTarget>();
                 foreach (var feedId in feedIds)
                 {
+                    if (pendingFeedIds.Contains(feedId))
+                    {
+                        _catchUpContinuationPasses.Remove(feedId);
+                        continue;
+                    }
+
                     var feed = Feeds.FirstOrDefault(item => item.Id == feedId);
                     if (feed is null || feed.SyncState is not { CatchUpPending: true })
                     {
@@ -2029,7 +2032,9 @@ public sealed partial class MainViewModel : ObservableObject
                     }
 
                     _catchUpContinuationPasses[feedId] = pass + 1;
-                    targets.Add((feed, _feedRefreshVersions.GetValueOrDefault(feedId)));
+                    targets.Add(new DeferredRefreshTarget(
+                        FeedRefreshSnapshot.FromFeed(feed),
+                        _feedRefreshVersions.GetValueOrDefault(feedId)));
                 }
 
                 if (targets.Count == 0)
@@ -2037,74 +2042,48 @@ public sealed partial class MainViewModel : ObservableObject
                     break;
                 }
 
-                var outcomes = await TaskConcurrency.WhenAllAsync(
+                var downloadOutcomes = await TaskConcurrency.WhenAllAsync(
                     targets,
                     RefreshConcurrencyLimit,
-                    (target, token) => ContinueFeedCatchUpAsync(target.Feed, target.RefreshVersion, token),
+                    DownloadFeedForCatchUpAsync,
                     CancellationToken.None);
 
-                var anyCommitted = false;
-                var insertedCount = 0;
-                var failures = new List<StatusNotificationDetail>();
-                foreach (var outcome in outcomes)
+                var validOutcomes = downloadOutcomes
+                    .Where(outcome => outcome is not null)
+                    .Cast<DeferredFeedDownloadOutcome>()
+                    .Where(IsOutcomeStillCurrent)
+                    .ToArray();
+                if (validOutcomes.Length == 0)
                 {
-                    if (outcome is null)
-                    {
-                        continue;
-                    }
-
-                    anyCommitted = true;
-                    insertedCount += outcome.Result?.NewArticles.Count ?? 0;
-                    UpdateFeedRefreshError(outcome);
-                    ApplyCompletedFeedToUi(outcome);
-                    if (outcome.Error is not null)
-                    {
-                        _catchUpContinuationPasses.Remove(outcome.Feed.Id);
-                        failures.Add(new StatusNotificationDetail(
-                            outcome.Feed.Title,
-                            GetRefreshErrorMessage(outcome.Error)));
-                    }
-                    else if (outcome.Result is { HasPendingCatchUp: true })
-                    {
-                        _queuedCatchUpFeedIds.Add(outcome.Feed.Id);
-                    }
-                    else
-                    {
-                        _catchUpContinuationPasses.Remove(outcome.Feed.Id);
-                    }
+                    continue;
                 }
 
-                if (anyCommitted)
+                if (_refreshCoordinator.IsUserOperating && Articles.Count > 0)
                 {
-                    while (IsBusy || _isApplyingPendingUpdates)
-                    {
-                        await Task.Delay(500);
-                    }
-
-                    var selectedFeedIds = _selectedFeedIds.ToArray();
-                    var selectedGroupId = SelectedGroup?.Id;
-                    await ReloadFeedsAsync(
-                        selectedFeedIds,
-                        selectedGroupId,
-                        CancellationToken.None,
-                        preserveNavigationItems: true);
-                    await ReloadArticlesAsync(CancellationToken.None, preserveSelectedArticle: true);
-
-                    DiagnosticLog.Information(
-                        "refresh.catchup_continuation_completed",
-                        new
-                        {
-                            feedCount = targets.Count,
-                            newArticleCount = insertedCount,
-                            failureCount = failures.Count,
-                            remainingCount = _queuedCatchUpFeedIds.Count
-                        });
+                    await HandleDeferredCatchUpOutcomesAsync(validOutcomes);
+                    continue;
                 }
 
-                if (failures.Count > 0)
+                while (IsBusy || _isApplyingPendingUpdates)
                 {
-                    ShowRefreshCompletionStatus(failures.Count, newArticleCount: insertedCount, failures);
+                    await Task.Delay(500);
                 }
+
+                validOutcomes = validOutcomes
+                    .Where(IsOutcomeStillCurrent)
+                    .ToArray();
+                if (validOutcomes.Length == 0)
+                {
+                    continue;
+                }
+
+                if (_refreshCoordinator.IsUserOperating && Articles.Count > 0)
+                {
+                    await HandleDeferredCatchUpOutcomesAsync(validOutcomes);
+                    continue;
+                }
+
+                await CommitAndApplyCatchUpOutcomesAsync(validOutcomes);
             }
         }
         catch (Exception exception)
@@ -2113,28 +2092,23 @@ public sealed partial class MainViewModel : ObservableObject
         }
     }
 
-    private async Task<FeedRefreshOutcome?> ContinueFeedCatchUpAsync(
-        Feed feed,
-        long expectedRefreshVersion,
+    private async Task<DeferredFeedDownloadOutcome?> DownloadFeedForCatchUpAsync(
+        DeferredRefreshTarget target,
         CancellationToken cancellationToken)
     {
-        var snapshot = FeedRefreshSnapshot.FromFeed(feed);
         try
         {
-            var update = await _refreshService.DownloadFeedUpdateAsync(snapshot, cancellationToken);
-            var currentFeed = Feeds.FirstOrDefault(item => item.Id == snapshot.FeedId);
-            if (currentFeed is null ||
-                !string.Equals(currentFeed.Url, snapshot.Url, StringComparison.Ordinal) ||
-                _feedRefreshVersions.GetValueOrDefault(snapshot.FeedId) > expectedRefreshVersion)
+            var update = await _refreshService.DownloadFeedUpdateAsync(target.Snapshot, cancellationToken);
+            if (!IsOutcomeStillCurrent(target.Snapshot.FeedId, target.Snapshot.Url, target.FeedRefreshVersion))
             {
                 return null;
             }
 
-            var result = await _refreshService.CommitDownloadedFeedUpdateAsync(
+            return new DeferredFeedDownloadOutcome(
+                target.Snapshot,
+                target.FeedRefreshVersion,
                 update,
-                verifyPreviousRefresh: true,
-                cancellationToken);
-            return new FeedRefreshOutcome(currentFeed, result, result.OlderPagesError);
+                update.OlderPagesError);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -2147,18 +2121,208 @@ public sealed partial class MainViewModel : ObservableObject
                 exception,
                 new
                 {
-                    feedId = snapshot.FeedId,
-                    feedHost = HttpUri.TryCreate(snapshot.Url)?.Host
+                    feedId = target.Snapshot.FeedId,
+                    feedHost = HttpUri.TryCreate(target.Snapshot.Url)?.Host
                 });
-            var currentFeed = Feeds.FirstOrDefault(item => item.Id == snapshot.FeedId);
-            if (currentFeed is null ||
-                _feedRefreshVersions.GetValueOrDefault(snapshot.FeedId) > expectedRefreshVersion)
+            if (!IsOutcomeStillCurrent(target.Snapshot.FeedId, target.Snapshot.Url, target.FeedRefreshVersion))
             {
                 return null;
             }
 
-            return new FeedRefreshOutcome(currentFeed, null, exception);
+            return new DeferredFeedDownloadOutcome(
+                target.Snapshot,
+                target.FeedRefreshVersion,
+                Update: null,
+                Error: exception);
         }
+    }
+
+    private async Task HandleDeferredCatchUpOutcomesAsync(
+        IReadOnlyList<DeferredFeedDownloadOutcome> outcomes)
+    {
+        var batchHasChanges = await HasMeaningfulDeferredChangesAsync(outcomes, CancellationToken.None);
+        var currentOutcomes = outcomes.Where(IsOutcomeStillCurrent).ToArray();
+        if (currentOutcomes.Length == 0)
+        {
+            return;
+        }
+
+        if (!_refreshCoordinator.IsUserOperating || Articles.Count == 0)
+        {
+            while (IsBusy || _isApplyingPendingUpdates)
+            {
+                await Task.Delay(500);
+            }
+
+            currentOutcomes = currentOutcomes.Where(IsOutcomeStillCurrent).ToArray();
+            if (currentOutcomes.Length == 0)
+            {
+                return;
+            }
+
+            if (!_refreshCoordinator.IsUserOperating || Articles.Count == 0)
+            {
+                await CommitAndApplyCatchUpOutcomesAsync(currentOutcomes);
+                return;
+            }
+        }
+
+        if (batchHasChanges)
+        {
+            _pendingRefreshBatches.Add(new DeferredRefreshBatch(
+                currentOutcomes,
+                DateTimeOffset.UtcNow,
+                NotifyNewArticles: false,
+                HasMeaningfulChanges: true));
+            foreach (var outcome in currentOutcomes)
+            {
+                _catchUpContinuationPasses.Remove(outcome.Snapshot.FeedId);
+            }
+
+            _refreshCoordinator.MarkPendingUpdate();
+            NotifyRefreshStateChanged();
+            DiagnosticLog.Information(
+                "refresh.catchup_continuation_staged",
+                new
+                {
+                    feedCount = currentOutcomes.Length,
+                    pendingBatchCount = _pendingRefreshBatches.Count
+                });
+            return;
+        }
+
+        await CommitMetadataOnlyDeferredOutcomesAsync(currentOutcomes, CancellationToken.None);
+        foreach (var outcome in currentOutcomes)
+        {
+            if (outcome.Error is null &&
+                outcome.Update is { OlderPagesError: null, SyncState.CatchUpPending: true })
+            {
+                _queuedCatchUpFeedIds.Add(outcome.Snapshot.FeedId);
+            }
+            else
+            {
+                _catchUpContinuationPasses.Remove(outcome.Snapshot.FeedId);
+            }
+        }
+
+        DiagnosticLog.Information(
+            "refresh.catchup_continuation_completed_no_changes",
+            new
+            {
+                feedCount = currentOutcomes.Length,
+                remainingCount = _queuedCatchUpFeedIds.Count
+            });
+    }
+
+    private async Task CommitAndApplyCatchUpOutcomesAsync(
+        IReadOnlyList<DeferredFeedDownloadOutcome> outcomes)
+    {
+        var anyCommitted = false;
+        var insertedCount = 0;
+        var failures = new List<StatusNotificationDetail>();
+
+        foreach (var outcome in outcomes)
+        {
+            var currentFeed = Feeds.FirstOrDefault(item => item.Id == outcome.Snapshot.FeedId);
+            if (currentFeed is null ||
+                !string.Equals(currentFeed.Url, outcome.Snapshot.Url, StringComparison.Ordinal) ||
+                _feedRefreshVersions.GetValueOrDefault(outcome.Snapshot.FeedId) > outcome.FeedRefreshVersion)
+            {
+                continue;
+            }
+
+            FeedRefreshOutcome appliedOutcome;
+            if (outcome.Update is { } update)
+            {
+                try
+                {
+                    var result = await _refreshService.CommitDownloadedFeedUpdateAsync(
+                        update,
+                        verifyPreviousRefresh: true,
+                        CancellationToken.None);
+                    appliedOutcome = new FeedRefreshOutcome(currentFeed, result, result.OlderPagesError);
+                }
+                catch (Exception exception)
+                {
+                    DiagnosticLog.Error(
+                        "refresh.catchup_continuation_failed",
+                        exception,
+                        new
+                        {
+                            feedId = outcome.Snapshot.FeedId,
+                            feedHost = HttpUri.TryCreate(outcome.Snapshot.Url)?.Host
+                        });
+                    appliedOutcome = new FeedRefreshOutcome(currentFeed, null, exception);
+                }
+            }
+            else
+            {
+                appliedOutcome = new FeedRefreshOutcome(currentFeed, null, outcome.Error);
+            }
+
+            anyCommitted = true;
+            insertedCount += appliedOutcome.Result?.NewArticles.Count ?? 0;
+            UpdateFeedRefreshError(appliedOutcome);
+            ApplyCompletedFeedToUi(appliedOutcome);
+            if (appliedOutcome.Error is not null)
+            {
+                _catchUpContinuationPasses.Remove(appliedOutcome.Feed.Id);
+                failures.Add(new StatusNotificationDetail(
+                    appliedOutcome.Feed.Title,
+                    GetRefreshErrorMessage(appliedOutcome.Error)));
+            }
+            else if (appliedOutcome.Result is { HasPendingCatchUp: true })
+            {
+                _queuedCatchUpFeedIds.Add(appliedOutcome.Feed.Id);
+            }
+            else
+            {
+                _catchUpContinuationPasses.Remove(appliedOutcome.Feed.Id);
+            }
+        }
+
+        if (anyCommitted)
+        {
+            while (IsBusy || _isApplyingPendingUpdates)
+            {
+                await Task.Delay(500);
+            }
+
+            var selectedFeedIds = _selectedFeedIds.ToArray();
+            var selectedGroupId = SelectedGroup?.Id;
+            await ReloadFeedsAsync(
+                selectedFeedIds,
+                selectedGroupId,
+                CancellationToken.None,
+                preserveNavigationItems: true);
+            await ReloadArticlesAsync(CancellationToken.None, preserveSelectedArticle: true);
+
+            DiagnosticLog.Information(
+                "refresh.catchup_continuation_completed",
+                new
+                {
+                    feedCount = outcomes.Count,
+                    newArticleCount = insertedCount,
+                    failureCount = failures.Count,
+                    remainingCount = _queuedCatchUpFeedIds.Count
+                });
+        }
+
+        if (failures.Count > 0)
+        {
+            ShowRefreshCompletionStatus(failures.Count, newArticleCount: insertedCount, failures);
+        }
+    }
+
+    private bool IsOutcomeStillCurrent(DeferredFeedDownloadOutcome outcome) =>
+        IsOutcomeStillCurrent(outcome.Snapshot.FeedId, outcome.Snapshot.Url, outcome.FeedRefreshVersion);
+
+    private bool IsOutcomeStillCurrent(long feedId, string feedUrl, long expectedRefreshVersion)
+    {
+        var currentFeed = Feeds.FirstOrDefault(item => item.Id == feedId);
+        return currentFeed is not null &&
+               string.Equals(currentFeed.Url, feedUrl, StringComparison.Ordinal) &&
+               _feedRefreshVersions.GetValueOrDefault(feedId) <= expectedRefreshVersion;
     }
 
     private async Task<FeedRefreshOutcome> RefreshFeedCoreAndApplyAsync(
@@ -2330,7 +2494,8 @@ public sealed partial class MainViewModel : ObservableObject
             var batchHasChanges = await HasMeaningfulDeferredChangesAsync(outcomes, cancellationToken);
             var completion = _refreshCoordinator.CompleteDeferredFetch(
                 batchHasChanges,
-                isCurrentArticleListEmpty: Articles.Count == 0);
+                isCurrentArticleListEmpty: Articles.Count == 0,
+                isForegroundBusy: IsBusy);
             NotifyRefreshStateChanged();
 
             switch (completion.Decision)
@@ -2347,7 +2512,11 @@ public sealed partial class MainViewModel : ObservableObject
                     break;
 
                 case DeferredFetchCompletionDecision.StagePending:
-                    _pendingRefreshBatches.Add(new DeferredRefreshBatch(outcomes, DateTimeOffset.UtcNow));
+                    _pendingRefreshBatches.Add(new DeferredRefreshBatch(
+                        outcomes,
+                        DateTimeOffset.UtcNow,
+                        NotifyNewArticles: true,
+                        HasMeaningfulChanges: batchHasChanges));
                     NotifyRefreshStateChanged();
                     DiagnosticLog.Information(
                         "refresh.deferred_staged",
@@ -2361,7 +2530,11 @@ public sealed partial class MainViewModel : ObservableObject
                     break;
 
                 case DeferredFetchCompletionDecision.ApplyNow:
-                    _pendingRefreshBatches.Add(new DeferredRefreshBatch(outcomes, DateTimeOffset.UtcNow));
+                    _pendingRefreshBatches.Add(new DeferredRefreshBatch(
+                        outcomes,
+                        DateTimeOffset.UtcNow,
+                        NotifyNewArticles: true,
+                        HasMeaningfulChanges: batchHasChanges));
                     DiagnosticLog.Information(
                         "refresh.deferred_applying_immediately",
                         new
@@ -2373,6 +2546,7 @@ public sealed partial class MainViewModel : ObservableObject
                     await ApplyPendingRefreshBatchesAsync(
                         reloadArticles: true,
                         showStatusNotification: true,
+                        deferIfUserOperating: !completion.WasPromotedByUser,
                         cancellationToken: cancellationToken);
                     break;
             }
@@ -2641,6 +2815,7 @@ public sealed partial class MainViewModel : ObservableObject
     private async Task ApplyPendingRefreshBatchesAsync(
         bool reloadArticles,
         bool showStatusNotification,
+        bool deferIfUserOperating = false,
         CancellationToken cancellationToken = default)
     {
         await _pendingApplyLock.WaitAsync(cancellationToken);
@@ -2652,9 +2827,48 @@ public sealed partial class MainViewModel : ObservableObject
                 return;
             }
 
+            if (deferIfUserOperating && _refreshCoordinator.IsUserOperating && Articles.Count > 0)
+            {
+                _applyPendingWhenNotBusy = false;
+                if (_pendingRefreshBatches.Any(batch => batch.HasMeaningfulChanges))
+                {
+                    _refreshCoordinator.MarkPendingUpdate();
+                    NotifyRefreshStateChanged();
+                }
+                else
+                {
+                    var metadataOutcomes = _pendingRefreshBatches
+                        .SelectMany(batch => batch.Outcomes)
+                        .ToArray();
+                    _pendingRefreshBatches.Clear();
+                    await CommitMetadataOnlyDeferredOutcomesAsync(metadataOutcomes, cancellationToken);
+                    NotifyRefreshStateChanged();
+                }
+
+                return;
+            }
+
             if (IsBusy)
             {
-                _applyPendingWhenNotBusy = true;
+                if (!deferIfUserOperating)
+                {
+                    _applyPendingWhenNotBusy = true;
+                }
+                else if (_pendingRefreshBatches.Any(batch => batch.HasMeaningfulChanges))
+                {
+                    _refreshCoordinator.MarkPendingUpdate();
+                    NotifyRefreshStateChanged();
+                }
+                else
+                {
+                    var metadataOutcomes = _pendingRefreshBatches
+                        .SelectMany(batch => batch.Outcomes)
+                        .ToArray();
+                    _pendingRefreshBatches.Clear();
+                    await CommitMetadataOnlyDeferredOutcomesAsync(metadataOutcomes, cancellationToken);
+                    NotifyRefreshStateChanged();
+                }
+
                 return;
             }
 
@@ -2697,7 +2911,7 @@ public sealed partial class MainViewModel : ObservableObject
                                     cancellationToken);
                                 foreach (var inserted in result.NewArticles)
                                 {
-                                    if (!insertedArticleIds.Add(inserted.Id))
+                                    if (!insertedArticleIds.Add(inserted.Id) || !batch.NotifyNewArticles)
                                     {
                                         continue;
                                     }
@@ -2900,7 +3114,9 @@ public sealed partial class MainViewModel : ObservableObject
 
     private sealed record DeferredRefreshBatch(
         IReadOnlyList<DeferredFeedDownloadOutcome> Outcomes,
-        DateTimeOffset CompletedAt);
+        DateTimeOffset CompletedAt,
+        bool NotifyNewArticles = true,
+        bool HasMeaningfulChanges = true);
 }
 
 public sealed record SubscriptionImportResult(

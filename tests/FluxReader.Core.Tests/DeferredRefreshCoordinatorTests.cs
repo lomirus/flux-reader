@@ -6,15 +6,59 @@ namespace FluxReader.Core.Tests;
 public sealed class DeferredRefreshCoordinatorTests
 {
     [TestMethod]
-    public void BeginAutoRefresh_RunsImmediately_WhenUserIsNotOperating()
+    public void BeginAutoRefresh_StartsDeferredFetch_WhenUserIsNotOperating_AndAppliesOnCompletion()
     {
         var coordinator = new DeferredRefreshCoordinator();
 
         var decision = coordinator.BeginAutoRefresh(isForegroundBusy: false);
 
-        Assert.AreEqual(AutoRefreshDecision.RunImmediateRefresh, decision);
+        Assert.AreEqual(AutoRefreshDecision.StartDeferredFetch, decision);
+        Assert.IsTrue(coordinator.IsDeferredFetching);
+        Assert.IsFalse(coordinator.HasPendingUpdate);
+
+        var completion = coordinator.CompleteDeferredFetch(batchHasChanges: true);
+
+        Assert.AreEqual(DeferredFetchCompletionDecision.ApplyNow, completion.Decision);
+        Assert.IsFalse(completion.WasPromotedByUser);
         Assert.IsFalse(coordinator.IsDeferredFetching);
         Assert.IsFalse(coordinator.HasPendingUpdate);
+    }
+
+    [TestMethod]
+    public void CompleteDeferredFetch_StagesPending_WhenStartedInBackgroundAndUserReturnsBeforeCompletion()
+    {
+        var coordinator = new DeferredRefreshCoordinator();
+        Assert.AreEqual(
+            AutoRefreshDecision.StartDeferredFetch,
+            coordinator.BeginAutoRefresh(isForegroundBusy: false));
+
+        // User brings the window to foreground while the background fetch is in flight
+        Assert.IsFalse(coordinator.SetUserOperating(true));
+
+        var completion = coordinator.CompleteDeferredFetch(batchHasChanges: true);
+
+        Assert.AreEqual(DeferredFetchCompletionDecision.StagePending, completion.Decision);
+        Assert.IsFalse(completion.WasPromotedByUser);
+        Assert.IsFalse(coordinator.IsDeferredFetching);
+        Assert.IsTrue(coordinator.HasPendingUpdate);
+        Assert.IsTrue(coordinator.ShouldShowPendingBadge(isForegroundBusy: false));
+    }
+
+    [TestMethod]
+    public void CompleteDeferredFetch_DiscardsWithoutBadge_WhenStartedInBackgroundWithNoChangesAndUserReturns()
+    {
+        var coordinator = new DeferredRefreshCoordinator();
+        Assert.AreEqual(
+            AutoRefreshDecision.StartDeferredFetch,
+            coordinator.BeginAutoRefresh(isForegroundBusy: false));
+
+        Assert.IsFalse(coordinator.SetUserOperating(true));
+
+        var completion = coordinator.CompleteDeferredFetch(batchHasChanges: false);
+
+        Assert.AreEqual(DeferredFetchCompletionDecision.DiscardNoChanges, completion.Decision);
+        Assert.IsFalse(coordinator.HasPendingUpdate);
+        Assert.IsFalse(coordinator.ShouldShowPendingBadge(isForegroundBusy: false));
     }
 
     [TestMethod]
@@ -247,18 +291,24 @@ public sealed class DeferredRefreshCoordinatorTests
     }
 
     [TestMethod]
-    public void BeginAutoRefresh_RunsImmediately_WhenCurrentArticleListIsEmpty()
+    public void BeginAutoRefresh_StartsDeferredFetch_WhenCurrentArticleListIsEmpty()
     {
         var coordinator = new DeferredRefreshCoordinator();
         coordinator.SetUserOperating(true);
 
-        var decision = coordinator.BeginAutoRefresh(
-            isForegroundBusy: false,
-            isCurrentArticleListEmpty: true);
+        var decision = coordinator.BeginAutoRefresh(isForegroundBusy: false);
 
-        Assert.AreEqual(AutoRefreshDecision.RunImmediateRefresh, decision);
-        Assert.IsFalse(coordinator.IsDeferredFetching);
+        Assert.AreEqual(AutoRefreshDecision.StartDeferredFetch, decision);
+        Assert.IsTrue(coordinator.IsDeferredFetching);
         Assert.IsFalse(coordinator.HasPendingUpdate);
+
+        // If user switched to a non-empty feed before fetch finishes, changes stay staged
+        var completion = coordinator.CompleteDeferredFetch(
+            batchHasChanges: true,
+            isCurrentArticleListEmpty: false);
+
+        Assert.AreEqual(DeferredFetchCompletionDecision.StagePending, completion.Decision);
+        Assert.IsTrue(coordinator.HasPendingUpdate);
     }
 
     [TestMethod]
@@ -266,7 +316,7 @@ public sealed class DeferredRefreshCoordinatorTests
     {
         var coordinator = new DeferredRefreshCoordinator();
         coordinator.SetUserOperating(true);
-        coordinator.BeginAutoRefresh(isForegroundBusy: false, isCurrentArticleListEmpty: false);
+        coordinator.BeginAutoRefresh(isForegroundBusy: false);
 
         var completion = coordinator.CompleteDeferredFetch(
             batchHasChanges: true,
@@ -275,5 +325,53 @@ public sealed class DeferredRefreshCoordinatorTests
         Assert.AreEqual(DeferredFetchCompletionDecision.ApplyNow, completion.Decision);
         Assert.IsFalse(completion.WasPromotedByUser);
         Assert.IsFalse(coordinator.HasPendingUpdate);
+    }
+
+    [TestMethod]
+    public void SetUserOperatingFalse_KeepsPending_WhenForegroundBusy()
+    {
+        var coordinator = new DeferredRefreshCoordinator();
+        coordinator.SetUserOperating(true);
+        coordinator.BeginAutoRefresh(isForegroundBusy: false);
+        coordinator.CompleteDeferredFetch(batchHasChanges: true);
+
+        var shouldApply = coordinator.SetUserOperating(false, isForegroundBusy: true);
+
+        Assert.IsFalse(shouldApply);
+        Assert.IsTrue(coordinator.HasPendingUpdate);
+        Assert.IsFalse(coordinator.IsUserOperating);
+
+        // Returning before busy completes preserves pending state without applying
+        Assert.IsFalse(coordinator.SetUserOperating(true, isForegroundBusy: true));
+        Assert.IsTrue(coordinator.HasPendingUpdate);
+        Assert.IsTrue(coordinator.ShouldShowPendingBadge(isForegroundBusy: false));
+    }
+
+    [TestMethod]
+    public void CompleteDeferredFetch_StagesPending_WhenUnpromotedBackgroundFetchFinishesWhileBusy()
+    {
+        var coordinator = new DeferredRefreshCoordinator();
+        coordinator.BeginAutoRefresh(isForegroundBusy: false);
+
+        var completion = coordinator.CompleteDeferredFetch(
+            batchHasChanges: true,
+            isCurrentArticleListEmpty: false,
+            isForegroundBusy: true);
+
+        Assert.AreEqual(DeferredFetchCompletionDecision.StagePending, completion.Decision);
+        Assert.IsFalse(completion.WasPromotedByUser);
+        Assert.IsTrue(coordinator.HasPendingUpdate);
+    }
+
+    [TestMethod]
+    public void MarkPendingUpdate_ShowsPendingBadgeWhenIdle()
+    {
+        var coordinator = new DeferredRefreshCoordinator();
+        coordinator.SetUserOperating(true);
+
+        coordinator.MarkPendingUpdate();
+
+        Assert.IsTrue(coordinator.HasPendingUpdate);
+        Assert.IsTrue(coordinator.ShouldShowPendingBadge(isForegroundBusy: false));
     }
 }
